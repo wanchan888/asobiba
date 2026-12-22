@@ -20,7 +20,7 @@ button:focus-visible{outline:4px solid var(--ink);outline-offset:3px}
 canvas{display:block;width:100%;height:100%;touch-action:none}
 
 /* top bar */
-#bar{position:fixed;top:0;left:0;right:0;height:84px;display:flex;align-items:center;gap:12px;padding:10px 12px;padding-top:max(10px,env(safe-area-inset-top));z-index:20;pointer-events:none}
+#bar{position:fixed;top:0;left:0;right:0;height:84px;display:flex;align-items:center;gap:12px;padding:10px 12px;padding-top:max(10px,env(safe-area-inset-top));z-index:40;pointer-events:none}
 #home-btn{pointer-events:auto;width:64px;height:64px;border-radius:50%;background:#fff;box-shadow:0 4px 0 rgba(0,0,0,.18);display:none;place-items:center}
 #home-btn.show{display:grid}
 #home-btn svg{width:38px;height:38px}
@@ -67,6 +67,8 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 #end{background:#1b2350;color:#fff;text-align:center;z-index:30}
 #end canvas{position:absolute;inset:0}
 #end p{position:absolute;left:0;right:0;bottom:16%;margin:0;font-size:clamp(34px,8vw,60px);font-weight:800;line-height:1.1}
+#end .hint{position:absolute;right:12px;top:calc(max(10px,env(safe-area-inset-top)) + 80px);margin:0;font-size:14px;font-weight:500;color:#c9d2f0;text-align:right;line-height:1.4}
+body.ended #lock{background:rgba(255,255,255,.14)}body.ended #lock svg.k{opacity:.9}body.ended #lock svg.k rect{fill:#fff}body.ended #lock svg.k path{stroke:#fff}
 
 /* parent modal */
 #modal{position:fixed;inset:0;background:rgba(20,26,48,.72);z-index:50;display:none;place-items:center;padding:16px}
@@ -120,7 +122,7 @@ input[type=range]{width:100%;height:44px}
  <button id="beat" aria-label="おんがく"><svg viewBox="0 0 54 54"><path id="beatico" d="M16 10v34l28-17z" fill="#8b4dff"/></svg></button>
  <div id="pads"></div></section>
 <section id="type" class="screen"><canvas></canvas><div id="keys"></div></section>
-<section id="end" class="screen"><canvas></canvas><p>おしまい<br>またね</p></section>
+<section id="end" class="screen"><canvas></canvas><p>おしまい<br>またね</p><div class="hint">おとなの方へ<br>右上のカギを3秒長押しで<br>ホームにもどれます</div></section>
 
 <div id="modal" role="dialog" aria-modal="true"><div class="card" id="card"></div></div>
 
@@ -444,7 +446,7 @@ scenes.type=(()=>{const cv=document.querySelector('#type canvas');const chars='A
 // end screen
 scenes.end={stars:Array.from({length:60},()=>[Math.random(),Math.random()*0.7,Math.random()*2+1]),px:0,draw(dt,t){const cv=document.querySelector('#end canvas');const {c,w,h}=fit(cv);
  c.fillStyle='#1b2350';c.fillRect(0,0,w,h);for(const [x,y,r] of this.stars){c.globalAlpha=0.5+0.5*Math.sin(t*2+x*20);circ(c,x*w,y*h,r,'#fff')}c.globalAlpha=1;
- circ(c,w*0.8,h*0.18,Math.min(w,h)*0.08,'#ffe27a');circ(c,w*0.8+Math.min(w,h)*0.035,h*0.18-Math.min(w,h)*0.02,Math.min(w,h)*0.07,'#1b2350');
+ circ(c,w*0.2,h*0.2,Math.min(w,h)*0.08,'#ffe27a');circ(c,w*0.2+Math.min(w,h)*0.035,h*0.2-Math.min(w,h)*0.02,Math.min(w,h)*0.07,'#1b2350');
  c.fillStyle='#3d4458';c.fillRect(0,h*0.62,w,h*0.08);
  this.px=Math.min(1,this.px+dt*0.25);const e=1-(1-this.px)**3;const s=Math.min(w,h)/450;
  drawPlane(c,w*(0.1+0.5*e),h*0.62-14*s-(1-e)*h*0.3,s*1.2,'#fff','#ef3b36',(1-e)*0.25);
@@ -453,7 +455,7 @@ scenes.end={stars:Array.from({length:60},()=>[Math.random(),Math.random()*0.7,Ma
 /* ---------- navigation ---------- */
 function show(id){if(SCN[cur]&&scenes[cur]&&scenes[cur].leave)scenes[cur].leave();
  document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id));cur=id;
- $('home-btn').classList.toggle('show',id!=='home'&&id!=='end');
+ $('home-btn').classList.toggle('show',id!=='home'&&id!=='end');document.body.classList.toggle('ended',id==='end');
  if(id==='home')requestAnimationFrame(drawIcons);
  if(scenes[id]&&scenes[id].enter)scenes[id].enter();
  if(id==='end')scenes.end.px=0;
@@ -501,6 +503,7 @@ card.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)retur
  if(act==='speak'){cfg.speak=!cfg.speak;saveCfg();b.textContent=cfg.speak?'こえ：オン':'こえ：オフ';b.classList.toggle('sel',cfg.speak)}
  if(act==='go'){startTimer(cfg.mins);LS.set('setup',1);modal.classList.remove('on');show('home');say('あそぼう！')}
  if(act==='close'){modal.classList.remove('on')}
+ if(act==='home'){startTimer(0);modal.classList.remove('on');show('home')}
  if(act==='stop'){timer={end:Date.now()-1,total:60000,warned:true};LS.set('timer',timer);modal.classList.remove('on')}
  if(act==='help'){openHelp()}
  if(act==='test'){const a=audio();const t=a?a.currentTime:0;if(a){tone(960,t,0.6,'square',0.15);tone(770,t+0.65,0.6,'square',0.15)}
@@ -518,6 +521,7 @@ function openSettings(){const left=timer?Math.max(0,Math.ceil((timer.end-Date.no
  <div class="row"><button class="opt ${cfg.speak?'sel':''}" data-act="speak">${cfg.speak?'こえ：オン':'こえ：オフ'}</button><button class="opt" data-act="help">画面の固定・YouTubeのしかた</button></div>
  <div class="row" style="margin-top:8px"><button class="opt" data-act="test">おとのテスト</button></div><p class="note" id="testres"></p>
  <button class="big" data-act="go">この時間で スタート（子どもにわたす）</button>
+ <button class="big" style="background:#3fa9f5" data-act="home">ホームにもどる（時間制限なし）</button>
  <button class="big ghost" data-act="close">とじる（時間はそのまま）</button>
  <button class="big" style="background:#ef3b36" data-act="stop">いますぐ おしまいにする</button>`;
  modal.classList.add('on')}
