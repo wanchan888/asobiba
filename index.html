@@ -148,7 +148,8 @@ function unlockSession(){if(unlocked)return;unlocked=true;
 function audio(){
  unlockSession();
  if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)();master=AC.createGain();master.connect(AC.destination)}catch(e){return null}}
- if(AC.state!=='running')AC.resume().catch(()=>{});
+ if(AC.state!=='running'){try{const r=AC.resume();if(r&&r.catch)r.catch(()=>{})}catch(e){}}
+ if(!AC._kick){try{const b=AC.createBuffer(1,1,22050),src=AC.createBufferSource();src.buffer=b;src.connect(AC.destination);src.start(0);AC._kick=1}catch(e){}}
  master.gain.value=cfg.vol*0.5;return AC;
 }
 function tone(f,t0,dur,type='sine',g=0.3,f2){const a=audio();if(!a)return;const o=a.createOscillator(),v=a.createGain();o.type=type;o.frequency.setValueAtTime(f,t0);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t0+dur);
@@ -173,7 +174,7 @@ const SFX={
  chime(){const t=now();[784,659,523].forEach((f,i)=>tone(f,t+i*0.35,0.6,'sine',0.3))},
  bye(){const t=now();[523,659,784,1046].forEach((f,i)=>tone(f,t+i*0.25,0.7,'sine',0.25))}
 };
-function say(text){if(!cfg.speak)return;try{const s=window.speechSynthesis;if(!s)return;s.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';u.rate=0.95;u.pitch=1.3;u.volume=Math.min(1,cfg.vol+0.2);s.speak(u)}catch(e){}}
+function say(text){if(!cfg.speak)return;try{const s=window.speechSynthesis;if(!s)return;s.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';u.rate=0.95;u.pitch=1.3;u.volume=Math.min(1,cfg.vol+0.2);u.onend=u.onerror=()=>{if(AC&&AC.state!=='running')AC.resume().catch(()=>{})};s.speak(u)}catch(e){}}
 function cut(){if(AC&&master){try{master.disconnect();master=AC.createGain();master.gain.value=cfg.vol*0.5;master.connect(AC.destination)}catch(e){}}}
 function hush(){try{speechSynthesis.cancel()}catch(e){}stopBeat();try{stopAllVoices()}catch(e){}if(AC){try{master.gain.cancelScheduledValues(0);master.disconnect();master=AC.createGain();master.connect(AC.destination)}catch(e){}}}
 
@@ -465,6 +466,7 @@ addEventListener('resize',()=>{if(cur==='home')drawIcons();scenes[cur]?.resize?.
 addEventListener('contextmenu',e=>e.preventDefault());
 document.addEventListener('gesturestart',e=>e.preventDefault());
 addEventListener('pointerdown',()=>audio(),true);
+for(const ev of['touchend','pointerup','click','keydown'])addEventListener(ev,()=>{audio();if(AC&&AC.state!=='running')AC._kick=0},{capture:true,passive:true});
 
 /* ---------- timer ---------- */
 let timer=LS.get('timer',null);// {end,total,warned}
@@ -501,6 +503,9 @@ card.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)retur
  if(act==='close'){modal.classList.remove('on')}
  if(act==='stop'){timer={end:Date.now()-1,total:60000,warned:true};LS.set('timer',timer);modal.classList.remove('on')}
  if(act==='help'){openHelp()}
+ if(act==='test'){const a=audio();const t=a?a.currentTime:0;if(a){tone(960,t,0.6,'square',0.15);tone(770,t+0.65,0.6,'square',0.15)}
+  setTimeout(()=>{const st=AC?AC.state:'なし';let ses='';try{ses=navigator.audioSession?navigator.audioSession.type:'未対応'}catch(e){ses='?'}
+   const r=$('testres');if(r)r.textContent=(st==='running'?'「ピーポー」が聞こえたら音はOKです。聞こえなければ本体の音量ボタンを上げてください。':'音がまだ止まっています。もう一度押してください。')+`（状態: ${st} / ${ses}）`},400)}
  if(act==='back'){openSettings()}
 });
 card.addEventListener('input',e=>{if(e.target.id==='vol'){cfg.vol=+e.target.value;saveCfg();audio();SFX.pop(660)}});
@@ -511,6 +516,7 @@ function openSettings(){const left=timer?Math.max(0,Math.ceil((timer.end-Date.no
  <p class="note">残り1分で「もうすぐおしまいだよ」と声でお知らせし、0分で「おしまい」画面になります。おしまい画面はこのメニューからしか戻れません。</p>
  <h3>おとの大きさ</h3><input type="range" id="vol" min="0" max="1" step="0.05" value="${cfg.vol}" aria-label="音量">
  <div class="row"><button class="opt ${cfg.speak?'sel':''}" data-act="speak">${cfg.speak?'こえ：オン':'こえ：オフ'}</button><button class="opt" data-act="help">画面の固定・YouTubeのしかた</button></div>
+ <div class="row" style="margin-top:8px"><button class="opt" data-act="test">おとのテスト</button></div><p class="note" id="testres"></p>
  <button class="big" data-act="go">この時間で スタート（子どもにわたす）</button>
  <button class="big ghost" data-act="close">とじる（時間はそのまま）</button>
  <button class="big" style="background:#ef3b36" data-act="stop">いますぐ おしまいにする</button>`;
