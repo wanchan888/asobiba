@@ -175,7 +175,7 @@ const SFX={
 };
 function say(text){if(!cfg.speak)return;try{const s=window.speechSynthesis;if(!s)return;s.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';u.rate=0.95;u.pitch=1.3;u.volume=Math.min(1,cfg.vol+0.2);s.speak(u)}catch(e){}}
 function cut(){if(AC&&master){try{master.disconnect();master=AC.createGain();master.gain.value=cfg.vol*0.5;master.connect(AC.destination)}catch(e){}}}
-function hush(){try{speechSynthesis.cancel()}catch(e){}stopBeat();if(AC){try{master.gain.cancelScheduledValues(0);master.disconnect();master=AC.createGain();master.connect(AC.destination)}catch(e){}}}
+function hush(){try{speechSynthesis.cancel()}catch(e){}stopBeat();try{stopAllVoices()}catch(e){}if(AC){try{master.gain.cancelScheduledValues(0);master.disconnect();master=AC.createGain();master.connect(AC.destination)}catch(e){}}}
 
 /* ---------- canvas helpers ---------- */
 function fit(cv){const r=cv.getBoundingClientRect(),d=Math.min(2,devicePixelRatio||1);const w=Math.max(1,r.width),h=Math.max(1,r.height);
@@ -325,24 +325,73 @@ scenes.dig=(()=>{const cv=document.querySelector('#dig canvas');let st='idle',ti
   if(st==='idle'&&!holes.length){c.fillStyle='#fff';c.font=`800 ${Math.max(22,W/24)}px "M PLUS Rounded 1c",sans-serif`;c.textAlign='center';c.fillText('つちを タッチ！',W*0.55,g.gy+(H-g.gy)*0.6)}
  },enter(){say('ユンボ');SFX.engine()}}})();
 
-// cars
+// cars: 走っている間ずっと鳴る、本物っぽい乗り物の音
+const voices=new Set();let street=null;
+function getNoise(a){if(!noiseBuf){noiseBuf=a.createBuffer(1,a.sampleRate*2,a.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}return noiseBuf}
+function streetBus(a){if(!street||street.m!==master){const g=a.createGain(),d=a.createDelay(1),fb=a.createGain(),wet=a.createGain(),lp=a.createBiquadFilter();
+  d.delayTime.value=0.13;fb.gain.value=0.25;wet.gain.value=0.3;lp.type='lowpass';lp.frequency.value=2500;
+  g.connect(master);g.connect(d);d.connect(lp);lp.connect(fb);fb.connect(d);lp.connect(wet);wet.connect(master);street={m:master,in:g}}return street.in}
+function ping(out,f,t0,dur,g,type='sine'){const a=AC,o=a.createOscillator(),v=a.createGain();o.type=type;o.frequency.value=f;v.gain.setValueAtTime(0.0001,t0);v.gain.exponentialRampToValueAtTime(g,t0+0.004);v.gain.exponentialRampToValueAtTime(0.0001,t0+dur);o.connect(v);v.connect(out);o.start(t0);o.stop(t0+dur+0.05)}
+function thump(out,t0,g){const a=AC,s=a.createBufferSource(),f=a.createBiquadFilter(),v=a.createGain();s.buffer=getNoise(a);f.type='lowpass';f.frequency.value=700;v.gain.setValueAtTime(0.0001,t0);v.gain.exponentialRampToValueAtTime(g,t0+0.005);v.gain.exponentialRampToValueAtTime(0.0001,t0+0.12);s.connect(f);f.connect(v);v.connect(out);s.start(t0,Math.random());s.stop(t0+0.15);ping(out,75,t0,0.14,g*0.8)}
+function makeVoice(k){const a=audio();if(!a)return null;const bus=streetBus(a);
+ const out=a.createGain();out.gain.value=0.0001;const pan=a.createStereoPanner?a.createStereoPanner():null;if(pan){out.connect(pan);pan.connect(bus)}else out.connect(bus);
+ const nodes=[];const osc=(type,f)=>{const o=a.createOscillator();o.type=type;o.frequency.value=f;o.start();nodes.push(o);return o};
+ const filt=(type,f,q=0.7)=>{const b=a.createBiquadFilter();b.type=type;b.frequency.value=f;b.Q.value=q;return b};
+ const gain=g=>{const n=a.createGain();n.gain.value=g;return n};
+ const nz=()=>{const s=a.createBufferSource();s.buffer=getNoise(a);s.loop=true;s.start(0,Math.random()*1.5);nodes.push(s);return s};
+ const chain=(...n)=>{for(let i=0;i<n.length-1;i++)n[i].connect(n[i+1])};
+ const v={k,out,pan,nodes,t:0,next:0};
+ if(k==='amb'){ // 電子サイレン ピー(960) ポー(770)
+  const o=osc('square',960),o2=osc('sine',960);chain(o,filt('lowpass',2400),gain(0.16),out);chain(o2,gain(0.35),out);v.sir=[o,o2]}
+ if(k==='police'||k==='fire'){ // モーターサイレン ウ〜〜〜
+  const o=osc('sawtooth',500),o2=osc('triangle',500),o3=osc('sine',250);chain(o,filt('lowpass',1500),gain(0.13),out);chain(o2,gain(0.3),out);chain(o3,gain(0.12),out);v.sir=[o,o2];v.sub=o3;
+  const vib=osc('sine',6),vg=gain(6);chain(vib,vg);vg.connect(o.detune);vg.connect(o2.detune)}
+ if(k!=='heli'&&k!=='train'){ // エンジンとタイヤの音
+  chain(nz(),filt('lowpass',k==='bus'?280:200),gain(k==='bus'?0.55:0.3),out);
+  const e=osc('sawtooth',k==='bus'?38:52);chain(e,filt('lowpass',180),gain(k==='bus'?0.35:0.15),out);v.eng=e}
+ if(k==='heli'){ // ローター バババ
+  const am=gain(0.5);chain(nz(),filt('lowpass',420),am,out);const l=osc('square',16),lg=gain(0.5);chain(l,lg);lg.connect(am.gain);
+  const thumpO=osc('sine',60),tg=gain(0.0);chain(thumpO,tg,out);const lg2=gain(0.35);l.connect(lg2);lg2.connect(tg.gain);
+  chain(osc('sine',2900),gain(0.015),out)}
+ if(k==='train'){chain(nz(),filt('bandpass',260,0.8),gain(0.35),out);chain(nz(),filt('highpass',3000),gain(0.02),out);
+  const t0=a.currentTime+0.05;[[659,0.12],[831,0.1],[988,0.05]].forEach(([f,g])=>{const o=a.createOscillator(),gg=a.createGain();o.type='sawtooth';o.frequency.value=f;const lp=filt('lowpass',1800);gg.gain.setValueAtTime(0.0001,t0);gg.gain.exponentialRampToValueAtTime(g,t0+0.08);gg.gain.setValueAtTime(g,t0+1.1);gg.gain.exponentialRampToValueAtTime(0.0001,t0+1.6);chain(o,lp,gg,out);o.start(t0);o.stop(t0+1.7)})}
+ if(k==='bus'){const t0=a.currentTime+0.6;[[0,0.16],[0.24,0.6]].forEach(([d,l])=>[392,494].forEach(f=>{const o=a.createOscillator(),gg=a.createGain();o.type='square';o.frequency.value=f;const lp=filt('lowpass',1500);gg.gain.setValueAtTime(0.0001,t0+d);gg.gain.exponentialRampToValueAtTime(0.12,t0+d+0.02);gg.gain.setValueAtTime(0.12,t0+d+l-0.05);gg.gain.exponentialRampToValueAtTime(0.0001,t0+d+l);chain(o,lp,gg,out);o.start(t0+d);o.stop(t0+d+l+0.05)}))}
+ voices.add(v);
+ if(voices.size>3){const old=[...voices][0];stopVoice(old)}
+ return v}
+function stopVoice(v){if(!v||!voices.has(v))return;voices.delete(v);try{const t=AC.currentTime;v.out.gain.cancelScheduledValues(t);v.out.gain.setTargetAtTime(0.0001,t,0.08);v.nodes.forEach(n=>n.stop(t+0.5));setTimeout(()=>{try{v.out.disconnect()}catch(e){}},700)}catch(e){}}
+function stopAllVoices(){[...voices].forEach(stopVoice)}
+function voiceUpdate(v,x,dt){if(!v||!AC||!voices.has(v))return;v.t+=dt;const a=AC,now2=a.currentTime,T=v.t,dx=x-0.5;
+ const vol=0.06+0.94*Math.max(0,1-Math.abs(dx)*1.25)**1.6;
+ v.out.gain.setTargetAtTime(vol,now2,0.06);
+ if(v.pan)v.pan.pan.setTargetAtTime(Math.max(-1,Math.min(1,dx*1.7)),now2,0.06);
+ const dop=1-Math.tanh(dx*5)*0.05; // 近づくと高く、遠ざかると低く
+ if(v.sir){let f;
+  if(v.k==='amb')f=Math.floor(T/0.65)%2?770:960;
+  else{const per=v.k==='police'?3.4:4.4,p=(T%per)/per,lo=v.k==='police'?470:360,hi=v.k==='police'?1180:920;
+   f=p<0.38?lo+(hi-lo)*Math.sin(p/0.38*Math.PI/2):p<0.55?hi:hi-(hi-lo)*Math.pow((p-0.55)/0.45,0.7)}
+  for(const o of v.sir)o.frequency.setTargetAtTime(f*dop,now2,v.k==='amb'?0.004:0.03);if(v.sub)v.sub.frequency.setTargetAtTime(f*dop/2,now2,0.03)}
+ if(v.eng)v.eng.frequency.setTargetAtTime((v.k==='bus'?38:52)*dop,now2,0.1);
+ if(v.k==='fire'&&T>=v.next){[1870,2830,4150].forEach((f,i)=>ping(v.out,f*dop,now2,0.5-i*0.12,[0.18,0.1,0.05][i]));const n=(v.n=(v.n||0)+1);v.next=T+(n%4===0?0.7:0.3)}
+ if(v.k==='train'&&T>=v.next){const n=(v.n=(v.n||0)+1)%4;thump(v.out,now2,0.6);v.next=T+[0.13,0.42,0.13,0.62][n]}
+}
 scenes.cars=(()=>{const cv=document.querySelector('#cars canvas');const list=[['fire','しょうぼうしゃ'],['police','パトカー'],['amb','きゅうきゅうしゃ'],['bus','バス'],['train','でんしゃ'],['heli','ヘリコプター']];
- let runs=[],lastSnd=0,sndT=0;const box=$('carbtns');
+ let runs=[],lastTap=0;const box=$('carbtns');
  box.innerHTML=list.map(([k,n])=>`<button class="cb" data-car="${k}" aria-label="${n}"><canvas></canvas></button>`).join('');
- box.addEventListener('pointerdown',e=>{const b=e.target.closest('.cb');if(!b)return;const k=b.dataset.car,n=list.find(x=>x[0]===k)[1];
-  if(runs.length>6)runs.shift();runs.push({k,x:-0.25,lane:k==='heli'?0:(runs.length%2),t:0});const tn=performance.now();if(tn-lastSnd>600){lastSnd=tn;cut();try{speechSynthesis.cancel()}catch(e){}SFX[k]();clearTimeout(sndT);sndT=setTimeout(()=>say(n),SLEN[k]||2000)}});
- const SLEN={fire:2500,amb:2900,police:2300,train:2300,bus:900,heli:1700};
+ box.addEventListener('pointerdown',e=>{const b=e.target.closest('.cb');if(!b)return;const tn=performance.now();if(tn-lastTap<400)return;lastTap=tn;const k=b.dataset.car,n=list.find(x=>x[0]===k)[1];
+  if(runs.length>5)stopVoice(runs.shift().voice);say(n);runs.push({k,x:-0.3,lane:k==='heli'?0:(runs.length%2),t:0,voice:makeVoice(k)})});
  const icons=()=>box.querySelectorAll('.cb').forEach(b=>{const cv2=b.querySelector('canvas'),{c,w,h}=fit(cv2);c.clearRect(0,0,w,h);const k=b.dataset.car;drawCar(c,k,w/2,h*(k==='heli'?0.72:0.8),Math.min(w/170,h/100),0)});
  return {draw(dt,t){const {c,w,h}=fit(cv);const bh=box.offsetHeight;const road=h-bh;
+  if(AC&&AC.state!=='running')AC.resume().catch(()=>{});
   c.fillStyle='#bfe8ff';c.fillRect(0,0,w,h);
   c.fillStyle='#b7c3d6';for(let i=0;i<8;i++){const bw=w/8;rr(c,i*bw+6,road*0.25+((i*37)%60),bw-12,road,6);c.fill()}
   c.fillStyle='#d7e0ee';for(let i=0;i<8;i++){const bw=w/8;for(let j=0;j<5;j++)c.fillRect(i*bw+16,road*0.32+((i*37)%60)+j*28,bw-32,12)}
   c.fillStyle='#3d4458';c.fillRect(0,road*0.62,w,road*0.38);c.fillStyle='#ffe27a';for(let x=0;x<w;x+=70)c.fillRect(x,road*0.81,40,6);
   const s=Math.min(w/700,road/420)*1.3;
-  for(const r of runs){r.t+=dt;r.x+=dt*(r.k==='heli'?0.18:0.24);const x=r.x*w,y=r.k==='heli'?road*0.3+Math.sin(r.t*3)*10:road*(r.lane?0.95:0.76);drawCar(c,r.k,x,y,s,r.t)}
-  runs=runs.filter(r=>r.x<1.3);
+  for(const r of runs){r.t+=dt;r.x+=dt*(r.k==='heli'?0.16:r.k==='train'?0.2:0.22);voiceUpdate(r.voice,r.x,dt);const x=r.x*w,y=r.k==='heli'?road*0.3+Math.sin(r.t*3)*10:road*(r.lane?0.95:0.76);drawCar(c,r.k,x,y,s,r.t)}
+  runs=runs.filter(r=>{if(r.x<1.35)return true;stopVoice(r.voice);return false});
   if(!runs.length){c.fillStyle=INK;c.font=`800 ${Math.max(22,w/24)}px "M PLUS Rounded 1c",sans-serif`;c.textAlign='center';c.fillText('したの くるまを おしてね',w/2,road*0.2)}
- },enter(){say('ピーポー！');requestAnimationFrame(icons)},resize:icons}})();
+ },enter(){say('ピーポー！');requestAnimationFrame(icons)},leave(){stopAllVoices();runs=[]},resize:icons}})();
 
 // dance
 let beatOn=false,beatTimer=0,beatStep=0,nextT=0,beatPulse=0;
