@@ -90,6 +90,7 @@ body.ended #lock{background:rgba(255,255,255,.14)}body.ended #lock svg.k{opacity
 .ghost{background:#eef3fb;color:var(--ink)}
 .note{color:#5a6684;font-size:14px}
 .txt{width:100%;font:inherit;font-size:18px;padding:10px 12px;border:2px solid #d5deec;border-radius:12px}
+.bigword{font-size:clamp(34px,9vw,52px);font-weight:800;text-align:center;line-height:1.15;padding:28px 8px;margin:8px 0 14px;background:#fff3c4;border-radius:20px}
 .recs{display:grid;gap:6px}.recrow{display:flex;align-items:center;gap:6px;padding:6px 0;border-bottom:1px solid #eef1f6}.recrow span{flex:1;font-size:16px}
 .rb{min-height:44px;padding:0 12px;border-radius:12px;background:#ffe0ef;font-weight:800;font-size:15px}.rb.recing{background:#ef3b36;color:#fff}.rb.pl{background:#d9f2ff}.rb.dl{background:#eef1f6}
 .err{color:var(--red);text-align:center;min-height:24px;font-weight:800}
@@ -656,6 +657,11 @@ card.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)retur
  if(act==='stop'){timer={end:Date.now()-1,total:60000,warned:true};LS.set('timer',timer);modal.classList.remove('on')}
  if(act==='help'){openHelp()}
  if(act==='recpage'){openRec()}
+ if(act==='bulk'){openBulk()}
+ if(act==='bstart'){bulkStart()}
+ if(act==='bnext'){bulkMark(true)}
+ if(act==='bskip'){bulkMark(false)}
+ if(act==='bend'){bulkFinish()}
  if(act==='rec'){toggleRec(b.dataset.k,b)}
  if(act==='play'){playVoice(b.dataset.k)}
  if(act==='del'){DB.del(b.dataset.k).then(()=>{recorded.delete(b.dataset.k);vbuf.delete(b.dataset.k);openRec()})}
@@ -695,8 +701,50 @@ async function toggleRec(k,btn){const msg=$('recmsg');
   mrec.start();btn.textContent='■ とめる';btn.classList.add('recing');if(msg)msg.textContent='録音中… 言い終わったら「とめる」（4秒で自動でとまります）';
   recTimer=setTimeout(()=>{if(mrec&&mrec.state==='recording')mrec.stop()},4000)}
  catch(e){if(msg)msg.textContent='マイクが使えませんでした。Safariで開いて、マイクを「許可」してください。（claude.aiのリンクでは録音できません）'}}
+/* まとめ録り：つづけて読んで「つぎへ」を押すだけ。押したタイミングで切り分け、前後の無音をけずる */
+let bulk=null;
+function openBulk(){bulk=null;card.innerHTML=`<h2>まとめ録り</h2>
+ <p>画面に言葉が1つずつ出ます。<b>言い終わったら「つぎへ」</b>を押してください。言いたくない言葉は「とばす」。途中でやめても、そこまでの声は保存されます。</p>
+ <p class="note">録音した声はこのiPhone（iPad）の中にだけ保存されます。前に録音した言葉は、新しい声に入れかわります。</p>
+ <p class="note" id="recmsg" style="color:#ef3b36;font-weight:800"></p>
+ <button class="big" style="background:#ef3b36" data-act="bstart">● はじめる</button>
+ <button class="big ghost" data-act="recpage">もどる</button>`}
+function bulkView(){const i=bulk.i,n=PHRASES.length;card.innerHTML=`<h2>まとめ録り <span class="note">${i+1} / ${n}</span></h2>
+ <p class="note">● 録音中</p>
+ <div class="bigword">${esc(PHRASES[i][1])}</div>
+ <button class="big" style="background:#2fbf71;min-height:90px;font-size:30px" data-act="bnext">つぎへ ▶</button>
+ <div class="row" style="margin-top:10px"><button class="opt" data-act="bskip">とばす</button><button class="opt" data-act="bend">ここでおわる</button></div>`}
+async function bulkStart(){const msg=$('recmsg');
+ try{try{if(navigator.audioSession)navigator.audioSession.type='play-and-record'}catch(e){}
+  if(!mic)mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+  const chunks=[];const r=new MediaRecorder(mic);bulk={i:0,marks:[],t0:performance.now(),last:0,chunks,r};
+  r.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
+  r.onstart=()=>{bulk.t0=performance.now();bulk.last=0};
+  r.start(250);bulkView()}
+ catch(e){if(msg)msg.textContent='マイクが使えませんでした。Safariで開いて、マイクを「許可」してください。'}}
+function bulkMark(keep){if(!bulk)return;const t=(performance.now()-bulk.t0)/1000;
+ if(keep)bulk.marks.push({k:PHRASES[bulk.i][0],a:bulk.last,b:t});bulk.last=t;bulk.i++;
+ if(bulk.i>=PHRASES.length)bulkFinish();else bulkView()}
+function encWav(d,rate){const b=new ArrayBuffer(44+d.length*2),v=new DataView(b);const w=(o,t)=>[...t].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
+ w(0,'RIFF');v.setUint32(4,36+d.length*2,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,d.length*2,true);
+ for(let i=0;i<d.length;i++){const x=Math.max(-1,Math.min(1,d[i]));v.setInt16(44+i*2,x<0?x*0x8000:x*0x7fff,true)}return b}
+function trim(d,rate){const W=Math.floor(rate*0.01),n=Math.floor(d.length/W);if(n<3)return d;const e=new Float32Array(n);let pk=0;
+ for(let j=0;j<n;j++){let s2=0;for(let i=j*W;i<(j+1)*W;i++)s2+=d[i]*d[i];e[j]=Math.sqrt(s2/W);if(e[j]>pk)pk=e[j]}
+ const th=Math.max(0.006,pk*0.12);let a=0,b=n-1;while(a<n&&e[a]<th)a++;while(b>a&&e[b]<th)b--;if(a>=b)return d.subarray(0,0);
+ const s0=Math.max(0,(a-8)*W),s1=Math.min(d.length,(b+15)*W);const out=d.slice(s0,s1);const f=Math.min(out.length,Math.floor(rate*0.01));for(let i=0;i<f;i++){out[i]*=i/f;out[out.length-1-i]*=i/f}return out}
+async function bulkFinish(){if(!bulk)return;const B=bulk;bulk=null;card.innerHTML='<h2>きりわけ中…</h2><p>少しお待ちください。</p>';
+ const done=new Promise(res=>{B.r.onstop=res});try{B.r.stop()}catch(e){}await done;stopMic();
+ let saved=0;
+ try{const blob=new Blob(B.chunks,{type:B.r.mimeType||'audio/mp4'});const a=audio();const buf=await blob.arrayBuffer();const full=await new Promise((res,rej)=>a.decodeAudioData(buf,res,rej));
+  const rate=full.sampleRate,ch=full.getChannelData(0);
+  for(const m of B.marks){const s0=Math.max(0,Math.floor(m.a*rate)),s1=Math.min(ch.length,Math.floor((m.b+0.15)*rate));if(s1-s0<rate*0.15)continue;
+   const seg=trim(ch.slice(s0,s1),rate);if(seg.length<rate*0.12)continue;
+   await DB.put(m.k,{buf:encWav(seg,rate),type:'audio/wav'});recorded.add(m.k);vbuf.delete(m.k);saved++}}
+ catch(e){}
+ openRec();const msg=$('recmsg');if(msg){msg.style.color=saved?'#2fbf71':'#ef3b36';msg.textContent=saved?`${saved}こ の声を保存しました！ ▶で聞いて、気になるものだけ録りなおしてください。`:'声が見つかりませんでした。もう一度ためしてください。'}}
 function openRec(){card.innerHTML=`<h2>ママの声を録音する</h2>
  <p class="note">「● ろくおん」を押して言葉を言い、「■ とめる」を押します。すぐに再生されます。録音はこのiPhone（iPad）の中にだけ保存されます。iPhoneとiPadはそれぞれ録音してください。</p>
+ <button class="big" style="background:#8b4dff;margin:4px 0 10px" data-act="bulk">まとめ録り（つづけて読むだけ）</button>
  <p class="note" id="recmsg" style="color:#ef3b36;font-weight:800"></p>
  <div class="recs">${PHRASES.map(([k,t])=>`<div class="recrow"><span>${recorded.has(k)?'✓ ':''}${esc(t)}</span><button class="rb" data-act="rec" data-k="${k}">● ろくおん</button>${recorded.has(k)?`<button class="rb pl" data-act="play" data-k="${k}" aria-label="きく">▶</button><button class="rb dl" data-act="del" data-k="${k}" aria-label="けす">×</button>`:''}</div>`).join('')}</div>
  <div class="row" style="margin-top:12px"><button class="opt ${cfg.tts?'sel':''}" data-act="tts">${cfg.tts?'録音がない言葉は機械の声：オン':'録音がない言葉は機械の声：オフ'}</button></div>
