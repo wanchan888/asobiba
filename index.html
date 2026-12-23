@@ -68,6 +68,7 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 #kbbtn svg{width:34px;height:24px}#kbbtn.on{background:#1d2b4a;color:#fff}#kbbtn.on svg *{stroke:#fff}
 #kbin{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;font-size:16px;border:0;padding:0}
 #type.kbopen #keys{display:none}
+body.mihon #lock{display:none}
 /* end screen */
 #end{background:#1b2350;color:#fff;text-align:center;z-index:30}
 #end canvas{position:absolute;inset:0}
@@ -1041,8 +1042,10 @@ function tickTimer(){if(!timer){$('tbar').classList.remove('show');return}const 
 let holdT=0,holdStart=0;const ring=$('ringc');
 function holdAnim(){if(!holdStart)return;const p=Math.min(1,(performance.now()-holdStart)/3000);ring.setAttribute('stroke-dashoffset',176*(1-p));ring.setAttribute('stroke',cur==='home'?'#fff':INK);
  if(p>=1){holdStart=0;ring.setAttribute('stroke-dashoffset',176);openGate();return}holdT=requestAnimationFrame(holdAnim)}
+// 見せる用（?mihon）：設定を開けない・時間制限なし
+const MIHON=/[?&]mihon\b/.test(location.search);if(MIHON)document.body.classList.add('mihon');
 const lock=$('lock');
-lock.addEventListener('pointerdown',e=>{e.preventDefault();holdStart=performance.now();holdAnim()});
+lock.addEventListener('pointerdown',e=>{e.preventDefault();if(MIHON)return;holdStart=performance.now();holdAnim()});
 for(const ev of['pointerup','pointerleave','pointercancel'])lock.addEventListener(ev,()=>{holdStart=0;cancelAnimationFrame(holdT);ring.setAttribute('stroke-dashoffset',176)});
 
 const card=$('card'),modal=$('modal');
@@ -1060,7 +1063,7 @@ card.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)retur
  if(act==='go'){startTimer(cfg.mins);LS.set('setup',1);modal.classList.remove('on');show('home');say('あそぼう！')}
  if(act==='close'){stopMic();modal.classList.remove('on')}
  if(act==='home'){startTimer(0);modal.classList.remove('on');show('home')}
- if(act==='koeskip'){openSettings();return}
+ if(act==='koeskip'){if(MIHON){modal.classList.remove('on');say('あそぼう')}else openSettings();return}
  if(act==='fam'){const pw=($('fampw').value||'').trim();if(pw)famUnlock(pw)}
  if(act==='stop'){timer={end:Date.now()-1,total:60000,warned:true};LS.set('timer',timer);modal.classList.remove('on')}
  if(act==='help'){openHelp()}
@@ -1095,7 +1098,7 @@ async function famUnlock(pw){const m=$('fammsg');const say_=(t,ok)=>{if(m){m.sty
  say_('しらべています…',true);let j;
  try{j=await famDecrypt(pw)}catch(e){say_(e&&e.message==='nofile'?'まだ声が用意されていません。':'合言葉がちがいます。');return}
  let n=0;for(const it of j.items||[]){if(!PHRASES.some(p=>p[0]===it.k))continue;await DB.put(it.k,{buf:unb64(it.d),type:it.type});recorded.add(it.k);vbuf.delete(it.k);n++}
- LS.set('fam',1);say_(n+'この ママの声が入りました！',true);setTimeout(()=>{openSettings();if(!LS.get('setup',0))card.insertAdjacentHTML('afterbegin','<p class="note"><b>声が入りました。</b>あそぶ時間をえらんで「スタート」を押してください。</p>');playVoice('あそぼう')},900)}
+ LS.set('fam',1);say_(n+'この ママの声が入りました！',true);setTimeout(()=>{if(MIHON){modal.classList.remove('on');playVoice('あそぼう');return}openSettings();if(!LS.get('setup',0))card.insertAdjacentHTML('afterbegin','<p class="note"><b>声が入りました。</b>あそぶ時間をえらんで「スタート」を押してください。</p>');playVoice('あそぼう')},900)}
 // ?koe 付きのリンク：最初に合言葉を聞く（ママの声入り版）
 function openKoe(){card.innerHTML=`<h2>ママの声で あそぶ</h2>
  <p>このアプリは、ママの声で話しかけてくれます。ママから聞いた<b>合言葉</b>を入れてください。1回入れれば、このスマホではずっとママの声になります。</p>
@@ -1218,11 +1221,11 @@ function openHelp(){card.innerHTML=`<h2>画面を固定する（アクセスガ�
 /* ---------- boot ---------- */
 function start(d){
  setTitle();
- const t=LS.get('timer',null);timer=t;
+ const t=MIHON?null:LS.get('timer',null);timer=t;
  if(timer&&timer.end<=Date.now()){show('end')}else show(d&&SCN[d.cur]?d.cur:'home');
  updateBar();
  if(/[?&]koe\b/.test(location.search)&&!LS.get('fam',0)){openKoe()}
- else if(!LS.get('setup',0)){openSettings();card.insertAdjacentHTML('afterbegin','<p class="note"><b>はじめまして。</b>右上のカギのところを3秒長押しすると、いつでもこの設定にもどれます。</p>')}
+ else if(!MIHON&&!LS.get('setup',0)){openSettings();card.insertAdjacentHTML('afterbegin','<p class="note"><b>はじめまして。</b>右上のカギのところを3秒長押しすると、いつでもこの設定にもどれます。</p>')}
  requestAnimationFrame(loop);
  if(document.fonts)document.fonts.ready.then(()=>cur==='home'&&drawIcons());
 }
