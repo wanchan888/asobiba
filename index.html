@@ -155,9 +155,13 @@ let unlocked=false;
 function silentWav(){const n=800,b=new ArrayBuffer(44+n*2),v=new DataView(b);const w=(o,t)=>[...t].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
  w(0,'RIFF');v.setUint32(4,36+n*2,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,16000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*2,true);
  return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))}
-function unlockSession(){if(unlocked)return;unlocked=true;
- try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
- try{const el=new Audio(silentWav());el.loop=true;el.volume=0.01;el.setAttribute('playsinline','');el.play().catch(()=>{unlocked=false})}catch(e){}}
+// マナーモード対策：無音を流し続けて「音楽再生」扱いにする。共有画面や録音のあと止まるので、タップのたびに再開する
+let silentEl=null,micOn=false;
+function unlockSession(){if(micOn)return;unlocked=true;
+ try{if(navigator.audioSession&&navigator.audioSession.type!=='playback')navigator.audioSession.type='playback'}catch(e){}
+ try{if(!silentEl){silentEl=new Audio(silentWav());silentEl.loop=true;silentEl.setAttribute('playsinline','');silentEl.preload='auto'}
+  if(silentEl.paused){const p=silentEl.play();if(p&&p.catch)p.catch(()=>{})}}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)return;try{if(AC&&AC.state!=='running')AC.resume().catch(()=>{})}catch(e){}});
 function audio(){
  unlockSession();
  if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)();master=AC.createGain();master.connect(AC.destination)}catch(e){return null}}
@@ -728,18 +732,18 @@ function micErr(e){const n=e&&e.name||'';
 // 録音のあとはiPhoneの音の出口が切りかわったままになるので、音の仕組みを作り直す
 function resetAudio(){try{stopAllVoices()}catch(e){}try{stopBeat()}catch(e){}try{vsrc&&vsrc.stop()}catch(e){}
  const old=AC;AC=null;master=null;street=null;unlocked=false;try{old&&old.close()}catch(e){}}
-function stopMic(){try{mrec&&mrec.state!=='inactive'&&mrec.stop()}catch(e){}const had=!!mic;if(mic){mic.getTracks().forEach(t=>t.stop());mic=null}try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}if(had)resetAudio()}
+function stopMic(){try{mrec&&mrec.state!=='inactive'&&mrec.stop()}catch(e){}micOn=false;const had=!!mic;if(mic){mic.getTracks().forEach(t=>t.stop());mic=null}try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}if(had)resetAudio()}
 async function toggleRec(k,btn){const msg=$('recmsg');
  if(mrec&&mrec.state==='recording'){clearTimeout(recTimer);mrec.stop();return}
  try{try{if(navigator.audioSession)navigator.audioSession.type='play-and-record'}catch(e){}
-  if(!mic)mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+  micOn=true;try{if(silentEl)silentEl.pause()}catch(e){}if(!mic)mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
   const chunks=[];mrec=new MediaRecorder(mic);recKey=k;
   mrec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
   mrec.onstop=async()=>{const blob=new Blob(chunks,{type:mrec.mimeType||'audio/mp4'});const buf=await blob.arrayBuffer();
    try{await DB.put(recKey,{buf,type:blob.type});recorded.add(recKey);vbuf.delete(recKey);stopMic();openRec();playVoice(recKey)}catch(e){if(msg)msg.textContent='保存できませんでした。もう一度ためしてください。'}};
   mrec.start();btn.textContent='■ とめる';btn.classList.add('recing');if(msg)msg.textContent='録音中… 言い終わったら「とめる」（4秒で自動でとまります）';
   recTimer=setTimeout(()=>{if(mrec&&mrec.state==='recording')mrec.stop()},4000)}
- catch(e){if(msg)msg.textContent=micErr(e)}}
+ catch(e){micOn=false;if(msg)msg.textContent=micErr(e)}}
 /* まとめ録り：つづけて読んで「つぎへ」を押すだけ。押したタイミングで切り分け、前後の無音をけずる */
 let bulk=null;
 function openBulk(){bulk=null;card.innerHTML=`<h2>まとめ録り</h2>
@@ -755,12 +759,12 @@ function bulkView(){const i=bulk.i,n=PHRASES.length;card.innerHTML=`<h2>まと�
  <div class="row" style="margin-top:10px"><button class="opt" data-act="bskip">とばす</button><button class="opt" data-act="bend">ここでおわる</button></div>`}
 async function bulkStart(){const msg=$('recmsg');
  try{try{if(navigator.audioSession)navigator.audioSession.type='play-and-record'}catch(e){}
-  if(!mic)mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+  micOn=true;try{if(silentEl)silentEl.pause()}catch(e){}if(!mic)mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
   const chunks=[];const r=new MediaRecorder(mic);bulk={i:0,marks:[],t0:performance.now(),last:0,chunks,r};
   r.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
   r.onstart=()=>{bulk.t0=performance.now();bulk.last=0};
   r.start(250);bulkView()}
- catch(e){if(msg)msg.textContent=micErr(e)}}
+ catch(e){micOn=false;if(msg)msg.textContent=micErr(e)}}
 function bulkMark(keep){if(!bulk)return;const t=(performance.now()-bulk.t0)/1000;
  if(keep)bulk.marks.push({k:PHRASES[bulk.i][0],a:bulk.last,b:t});bulk.last=t;bulk.i++;
  if(bulk.i>=PHRASES.length)bulkFinish();else bulkView()}
