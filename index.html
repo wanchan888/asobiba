@@ -209,8 +209,20 @@ const DB={p:null,open(){return this.p||(this.p=new Promise((res,rej)=>{try{const
  get(k){return this.tx('readonly',s=>s.get(k))},put(k,v){return this.tx('readwrite',s=>s.put(v,k))},del(k){return this.tx('readwrite',s=>s.delete(k))},keys(){return this.tx('readonly',s=>s.getAllKeys())}};
 const recorded=new Set(),vbuf=new Map();let vsrc=null;
 DB.keys().then(ks=>ks.forEach(k=>recorded.add(k))).catch(()=>{});
-async function playVoice(k){const a=audio();if(!a)return;try{let b=vbuf.get(k);if(!b){const r=await DB.get(k);if(!r)return;b=await new Promise((res,rej)=>a.decodeAudioData(r.buf.slice(0),res,rej));vbuf.set(k,b)}
- try{vsrc&&vsrc.stop()}catch(e){}const src=a.createBufferSource(),g=a.createGain();g.gain.value=1.8;src.buffer=b;src.connect(g);g.connect(master);src.start();vsrc=src}catch(e){}}
+// ママの声：音量をそろえて鳴らす。うまく読めない形式のときは<audio>で鳴らす
+const vel=new Map();let vtag=null;
+function peakGain(b){let pk=0;for(let ch=0;ch<b.numberOfChannels;ch++){const d=b.getChannelData(ch);for(let i=0;i<d.length;i+=4){const v=Math.abs(d[i]);if(v>pk)pk=v}}return pk>0.001?Math.min(12,0.95/pk):1}
+async function playTag(k,r){try{let u=vel.get(k);if(!u){u=URL.createObjectURL(new Blob([r.buf],{type:r.type||'audio/mp4'}));vel.set(k,u)}
+ if(vtag)vtag.pause();vtag=new Audio(u);vtag.setAttribute('playsinline','');vtag.volume=Math.min(1,cfg.vol*1.6);await vtag.play();return true}catch(e){return false}}
+async function playVoice(k){const a=audio();if(!a)return false;let r=null;
+ try{let b=vbuf.get(k);
+  if(!b){r=await DB.get(k);if(!r)return false;
+   b=await new Promise((res,rej)=>{try{const p=a.decodeAudioData(r.buf.slice(0),res,rej);if(p&&p.catch)p.catch(rej)}catch(e){rej(e)}});b._g=peakGain(b);vbuf.set(k,b)}
+  if(a.state!=='running'){try{await Promise.race([a.resume(),new Promise(z=>setTimeout(z,300))])}catch(e){}}
+  if(a.state!=='running')throw new Error('suspended');
+  try{vsrc&&vsrc.stop()}catch(e){}if(vtag)vtag.pause();
+  const src=a.createBufferSource(),g=a.createGain();const ng=b._g||1;g.gain.value=ng*Math.min(1,cfg.vol*1.5);src.buffer=b;src.connect(g);g.connect(a.destination);src.start();vsrc=src;return true}
+ catch(e){try{r=r||await DB.get(k);return r?await playTag(k,r):false}catch(e2){return false}}}
 // say: 録音があればママの声、なければ何も言わない
 function say(text){if(!cfg.speak)return;const k=norm(text);if(recorded.has(k))playVoice(k);else if(cfg.tts)tts(text)}
 function cut(){if(AC&&master){try{master.disconnect();master=AC.createGain();master.gain.value=cfg.vol*0.5;master.connect(AC.destination)}catch(e){}}}
@@ -696,7 +708,7 @@ card.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)retur
  if(act==='bskip'){bulkMark(false)}
  if(act==='bend'){bulkFinish()}
  if(act==='rec'){toggleRec(b.dataset.k,b)}
- if(act==='play'){playVoice(b.dataset.k)}
+ if(act==='play'){playVoice(b.dataset.k).then(ok=>{if(!ok)recMsg('この声は再生できませんでした。もう一度録音してみてください。')})}
  if(act==='del'){DB.del(b.dataset.k).then(()=>{recorded.delete(b.dataset.k);vbuf.delete(b.dataset.k);openRec()})}
  if(act==='tts'){cfg.tts=!cfg.tts;saveCfg();openRec()}
  if(act==='recback'){stopMic();openSettings()}
