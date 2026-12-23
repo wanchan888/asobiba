@@ -210,19 +210,19 @@ const DB={p:null,open(){return this.p||(this.p=new Promise((res,rej)=>{try{const
 const recorded=new Set(),vbuf=new Map();let vsrc=null;
 DB.keys().then(ks=>ks.forEach(k=>recorded.add(k))).catch(()=>{});
 // ママの声：音量をそろえて鳴らす。うまく読めない形式のときは<audio>で鳴らす
-const vel=new Map();let vtag=null;
+const vel=new Map();let vtag=null;const VLOG=[];function vlog(t){VLOG.push(t);if(VLOG.length>6)VLOG.shift();try{showDiag()}catch(e){}}
 function peakGain(b){let pk=0;for(let ch=0;ch<b.numberOfChannels;ch++){const d=b.getChannelData(ch);for(let i=0;i<d.length;i+=4){const v=Math.abs(d[i]);if(v>pk)pk=v}}return pk>0.001?Math.min(12,0.95/pk):1}
-async function playTag(k,r){try{let u=vel.get(k);if(!u){u=URL.createObjectURL(new Blob([r.buf],{type:r.type||'audio/mp4'}));vel.set(k,u)}
- if(vtag)vtag.pause();vtag=new Audio(u);vtag.setAttribute('playsinline','');vtag.volume=Math.min(1,cfg.vol*1.6);await vtag.play();return true}catch(e){return false}}
+async function playTag(k,r){vlog('形式 '+(r.type||'?')+' '+Math.round((r.buf.byteLength||0)/1024)+'KB');try{let u=vel.get(k);if(!u){u=URL.createObjectURL(new Blob([r.buf],{type:r.type||'audio/mp4'}));vel.set(k,u)}
+ if(vtag)vtag.pause();vtag=new Audio(u);vtag.setAttribute('playsinline','');vtag.volume=Math.min(1,cfg.vol*1.6);await vtag.play();return true}catch(e){vlog('audio '+(e&&e.name));return false}}
 async function playVoice(k){const a=audio();if(!a)return false;let r=null;
  try{let b=vbuf.get(k);
   if(!b){r=await DB.get(k);if(!r)return false;
    b=await new Promise((res,rej)=>{try{const p=a.decodeAudioData(r.buf.slice(0),res,rej);if(p&&p.catch)p.catch(rej)}catch(e){rej(e)}});b._g=peakGain(b);vbuf.set(k,b)}
   if(a.state!=='running'){try{await Promise.race([a.resume(),new Promise(z=>setTimeout(z,300))])}catch(e){}}
-  if(a.state!=='running')throw new Error('suspended');
+  if(a.state!=='running')throw new Error('音が止まっている('+a.state+')');
   try{vsrc&&vsrc.stop()}catch(e){}if(vtag)vtag.pause();
-  const src=a.createBufferSource(),g=a.createGain();const ng=b._g||1;g.gain.value=ng*Math.min(1,cfg.vol*1.5);src.buffer=b;src.connect(g);g.connect(a.destination);src.start();vsrc=src;return true}
- catch(e){try{r=r||await DB.get(k);return r?await playTag(k,r):false}catch(e2){return false}}}
+  const src=a.createBufferSource(),g=a.createGain();const ng=b._g||1;g.gain.value=ng*Math.min(1,cfg.vol*1.5);src.buffer=b;src.connect(g);g.connect(a.destination);src.start();vsrc=src;vlog('▶ '+k+' OK(大きさ×'+ng.toFixed(1)+')');return true}
+ catch(e){vlog('× '+k+' '+(e&&(e.message||e.name)||e));try{r=r||await DB.get(k);const ok=r?await playTag(k,r):false;vlog((ok?'▶ ':'× ')+k+(ok?' 別の方法でOK':' 別の方法もダメ'));return ok}catch(e2){vlog('× '+k+' '+(e2&&(e2.message||e2.name)));return false}}}
 // say: 録音があればママの声、なければ何も言わない
 function say(text){if(!cfg.speak)return;const k=norm(text);if(recorded.has(k))playVoice(k);else if(cfg.tts)tts(text)}
 function cut(){if(AC&&master){try{master.disconnect();master=AC.createGain();master.gain.value=cfg.vol*0.5;master.connect(AC.destination)}catch(e){}}}
@@ -708,7 +708,7 @@ card.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)retur
  if(act==='bskip'){bulkMark(false)}
  if(act==='bend'){bulkFinish()}
  if(act==='rec'){toggleRec(b.dataset.k,b)}
- if(act==='play'){playVoice(b.dataset.k).then(ok=>{if(!ok)recMsg('この声は再生できませんでした。もう一度録音してみてください。')})}
+ if(act==='play'){recMsg('');playVoice(b.dataset.k).then(ok=>{if(!ok)recMsg('この声は再生できませんでした。下の「しらべ用」の文字をスクショで送ってください。')})}
  if(act==='del'){DB.del(b.dataset.k).then(()=>{recorded.delete(b.dataset.k);vbuf.delete(b.dataset.k);openRec()})}
  if(act==='tts'){cfg.tts=!cfg.tts;saveCfg();openRec()}
  if(act==='recback'){stopMic();openSettings()}
@@ -810,10 +810,12 @@ async function exportVoices(){try{const ks=await DB.keys();if(!ks.length){recMsg
 async function importVoices(f){try{const j=JSON.parse(await f.text());if(j.app!=='asobiba-voice'||!Array.isArray(j.items))throw new Error('bad');
  let n=0;for(const it of j.items){if(!PHRASES.some(p=>p[0]===it.k))continue;await DB.put(it.k,{buf:unb64(it.d),type:it.type});recorded.add(it.k);vbuf.delete(it.k);n++}
  openRec();recMsg(n+'こ の声を読み込みました！',true)}catch(e){recMsg('このファイルは読み込めませんでした。「mama-koe.json」を選んでください。')}}
-function openRec(){card.innerHTML=`<h2>ママの声を録音する</h2>
+function showDiag(){const el=$('vdiag');if(!el)return;el.textContent=`しらべ用：声 ${recorded.size}こ ／ 音 ${AC?AC.state:'まだ'} ／ こえ ${cfg.speak?'オン':'オフ'} ／ ${VLOG.slice(-3).join(' ／ ')||'まだ再生していません'}`}
+function openRec(){setTimeout(showDiag,0);card.innerHTML=`<h2>ママの声を録音する</h2>
  <p class="note">「● ろくおん」を押して言葉を言い、「■ とめる」を押します。すぐに再生されます。録音はこのiPhone（iPad）の中にだけ保存されます。iPhoneとiPadはそれぞれ録音してください。</p>
  <button class="big" style="background:#8b4dff;margin:4px 0 10px" data-act="bulk">まとめ録り（つづけて読むだけ）</button>
  <p class="note" id="recmsg" style="color:#ef3b36;font-weight:800"></p>
+ <p class="note" id="vdiag" style="background:#f3f5fb;border-radius:10px;padding:8px;font-size:12px;color:#556"></p>
  <div class="recs">${PHRASES.map(([k,t])=>`<div class="recrow"><span>${recorded.has(k)?'✓ ':''}${esc(t)}</span><button class="rb" data-act="rec" data-k="${k}">● ろくおん</button>${recorded.has(k)?`<button class="rb pl" data-act="play" data-k="${k}" aria-label="きく">▶</button><button class="rb dl" data-act="del" data-k="${k}" aria-label="けす">×</button>`:''}</div>`).join('')}</div>
  <h3>iPadなど、ほかの端末でも使う</h3>
  <div class="row"><button class="opt" data-act="vexport">声を送る（AirDrop）</button><button class="opt" data-act="vimport">送られた声を読み込む</button></div>
