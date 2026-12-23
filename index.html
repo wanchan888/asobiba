@@ -1035,7 +1035,7 @@ function updateBar(){$('tbar').classList.toggle('show',!!timer&&cur!=='end')}
 function tickTimer(){if(!timer){$('tbar').classList.remove('show');return}const left=timer.end-Date.now();
  const p=Math.max(0,Math.min(1,1-left/timer.total));$('tfill').style.width=(p*100)+'%';$('tplane').style.left=(p*100)+'%';
  if(cur!=='end')$('tbar').classList.add('show');
- if(left<=60000&&!timer.warned&&left>0){timer.warned=true;LS.set('timer',timer);SFX.chime();say('もうすぐ おしまいだよ')}
+ if(left<=60000&&!timer.warned&&left>0){timer.warned=true;if(!MIHON)LS.set('timer',timer);SFX.chime();say('もうすぐ おしまいだよ')}
  if(left<=0&&cur!=='end'){hush();show('end');$('tbar').classList.remove('show');setTimeout(()=>{SFX.bye();say('おしまい。またね')},300)}}
 
 /* ---------- parent gate ---------- */
@@ -1221,7 +1221,10 @@ function openHelp(){card.innerHTML=`<h2>画面を固定する（アクセスガ�
 /* ---------- boot ---------- */
 function start(d){
  setTitle();
- const t=MIHON?null:LS.get('timer',null);timer=t;
+ let t=LS.get('timer',null);
+ // 見せる用は、はじめて開いてから10分だけ（開き直しても のびない）
+ if(MIHON){let m0=LS.get('mihon',0);if(!m0){m0=Date.now();LS.set('mihon',m0)}t={end:m0+600000,total:600000,warned:Date.now()>m0+540000};const hn=document.querySelector('#end .hint');if(hn)hn.innerHTML='おためし版は<br>10分までです'}
+ timer=t;
  if(timer&&timer.end<=Date.now()){show('end')}else show(d&&SCN[d.cur]?d.cur:'home');
  updateBar();
  if(/[?&]koe\b/.test(location.search)&&!LS.get('fam',0)){openKoe()}
