@@ -518,12 +518,15 @@ const BSFX={
 scenes.dig=(()=>{const cv=document.querySelector('#dig canvas');let W=1,H=1,G={};
  const VK=['digger','loader','mixer','truck','crane'];
  let stage=0,step=0,busy=0,act=null,vx=null,vtarget=0,vleave=false,dug=0,pile=0,level=0,slab=0,ground=[],placed=0,lift=null,lit=false,done=0,confetti=[],variant=0,tip=null,renT=9,salute=0,gem=null,drum=0;
- const geo=()=>{const s=W>H?Math.min(W/1100,H/620):Math.min(W/760,H/620);const gy=W>H?H*0.7:H*0.62,px=W*0.53,pw=260*s;return{s,gy,px,pw,pileX:px-pw*0.5-40*s,partX:px-pw*0.5-62*s,cx:W-110*s,rx:Math.max(34*s+10,W*0.06)}};
+ const geo=()=>{const port=W<H*0.9;const s=port?Math.min(W/880,H/620):Math.min(W/1100,H/620);const gy=port?H*0.6:H*0.7,px=port?W*0.6:W*0.53,pw=260*s;
+  // たて画面：れんくんは 下の地面に大きく（車と かさならない）
+  const rs=port?Math.min(W/430,(H-gy-40)/200):s*0.95;return{s,gy,px,pw,pileX:px-pw*0.5-40*s,partX:px-pw*0.5-62*s,cx:W-110*s,rx:port?W*0.3:Math.max(34*s+10,W*0.06),ry:port?H-24:gy+60*s,rs}};
  const workX=k=>{const g=G;return k==='digger'?g.px-235*g.s:k==='loader'?g.px-330*g.s:k==='mixer'?g.px-g.pw*0.5-150*g.s:k==='truck'?g.px-g.pw*0.5-245*g.s:0};
  function reset(){stage=0;step=0;busy=0;dug=0;pile=0;level=0;slab=0;ground=[];placed=0;lift=null;lit=false;done=0;confetti=[];vx=null;vleave=false;tip=null}
- function nextStage(){vleave=true;BSFX.drive();setTimeout(()=>{stage++;step=0;vleave=false;vx=null;if(stage<4)BSFX.drive();if(stage===4){busy=0}},900)}
+ function nextStage(){vleave=true;BSFX.drive();setTimeout(()=>{stage++;step=0;vleave=false;vx=null;act=null;busy=0;if(stage<4)BSFX.drive()},900)}
  function action(){const g=G,v=VK[stage];if(busy||done)return;
-  if(stage<4&&(vleave||Math.abs(vx-vtarget)>4))return;
+  if(stage===4&&placed>=3)return;
+  if(stage<4&&(step>=3||vleave||Math.abs(vx-vtarget)>4))return;  // 3回おわったら つぎの車を まつ（れんだでも とまらない）
   busy=1;
   if(v==='digger'){const tx=g.px-g.pw*0.3+step*g.pw*0.15,ty=g.gy+12*g.s;act={k:'dig',t:0,tx,ty};BSFX.scoop();
    if(Math.random()<0.4||step===1){setTimeout(()=>{gem={x:tx,y:ty,t:0,k:pick(['star','dino','box'])};BSFX.sparkle()},500)}}
@@ -532,7 +535,7 @@ scenes.dig=(()=>{const cv=document.querySelector('#dig canvas');let W=1,H=1,G={}
   if(v==='truck'){act={k:'unload',t:0};BSFX.horn();setTimeout(BSFX.clunk,500)}
   if(v==='crane'){act={k:'lift',t:0,i:placed};BSFX.whine(true);setTimeout(()=>BSFX.whine(false),1300)}}
  cv.addEventListener('pointerdown',e=>{const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;renT=0;
-  if(Math.hypot(x-G.rx,y-(G.gy-60*G.s))<70*G.s+20){salute=1.2;BSFX.click();return}
+  if(Math.hypot(x-G.rx,y-(G.ry-110*G.rs))<75*G.rs+20){salute=1.2;BSFX.click();return}
   if(done>2.5){reset();variant=(variant+1)%HOUSES.length;BSFX.drive();say('ユンボ');return}
   action()});
  return {draw(dt,t){const f=fit(cv),c=f.c;W=f.w;H=f.h;G=geo();const g=G,s=g.s,v=HOUSES[variant];
@@ -601,7 +604,7 @@ scenes.dig=(()=>{const cv=document.querySelector('#dig canvas');let W=1,H=1,G={}
   // れん
   renT+=dt;salute=Math.max(0,salute-dt);if(done)done+=dt;
   const ro=done?{armL:2.7,armR:2.7,jump:Math.abs(Math.sin(t*8))*16,mouth:'open',hat:'yellow',shirt:'#ff8a1f'}:salute>0?{armL:0.3,armR:2.9,mouth:'open',hat:'yellow',wink:true,shirt:'#ff8a1f'}:busy?{armL:0.3,armR:1.6,mouth:'open',hat:'yellow',shirt:'#ff8a1f'}:{armL:0.3,armR:2.4+Math.sin(t*5)*0.3,hat:'yellow',shirt:'#ff8a1f'};
-  drawRen(c,g.rx,g.gy+60*s,s*0.95,ro);
+  drawRen(c,g.rx,g.ry,g.rs,ro);
   // かみふぶき
   for(const p of confetti){p.y+=p.vy*dt;p.x+=p.vx*dt;p.a+=dt*5;c.save();c.translate(p.x,p.y);c.rotate(p.a);c.fillStyle=p.c;c.fillRect(-5,-3,10,6);c.restore()}confetti=confetti.filter(p=>p.y<H+20);
   if(done>2.5){const sc=1+Math.sin(t*5)*0.05;c.save();c.translate(W/2,H*0.86);c.scale(sc,sc);rr(c,-130*Math.max(1,s),-34*Math.max(1,s),260*Math.max(1,s),68*Math.max(1,s),34*Math.max(1,s));c.fillStyle='#ff5fa2';c.fill();c.fillStyle='#fff';c.font=`800 ${30*Math.max(1,s)}px "M PLUS Rounded 1c",sans-serif`;c.textAlign='center';c.textBaseline='middle';c.fillText('もういっかい！',0,2);c.textBaseline='alphabetic';c.restore()}
