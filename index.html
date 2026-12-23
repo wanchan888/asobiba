@@ -697,6 +697,8 @@ card.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)retur
  if(act==='go'){startTimer(cfg.mins);LS.set('setup',1);modal.classList.remove('on');show('home');say('あそぼう！')}
  if(act==='close'){stopMic();modal.classList.remove('on')}
  if(act==='home'){startTimer(0);modal.classList.remove('on');show('home')}
+ if(act==='koeskip'){openSettings();return}
+ if(act==='fam'){const pw=($('fampw').value||'').trim();if(pw)famUnlock(pw)}
  if(act==='stop'){timer={end:Date.now()-1,total:60000,warned:true};LS.set('timer',timer);modal.classList.remove('on')}
  if(act==='help'){openHelp()}
  if(act==='recpage'){openRec()}
@@ -719,6 +721,23 @@ card.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)retur
 });
 card.addEventListener('change',e=>{if(e.target.id==='vfile'&&e.target.files[0])importVoices(e.target.files[0])});
 card.addEventListener('input',e=>{if(e.target.id==='nm'){cfg.name=e.target.value.trim();saveCfg();setTitle();return}if(e.target.id==='vol'){cfg.vol=+e.target.value;saveCfg();audio();SFX.pop(660)}});
+// 家族の声：voices.bin は合言葉で鍵をかけた声のかたまり（合言葉がないと開けない）
+async function famDecrypt(pw){const r=await fetch('voices.bin?v='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('nofile');const all=new Uint8Array(await r.arrayBuffer());
+ if(String.fromCharCode(...all.slice(0,4))!=='KPV1')throw new Error('bad');const dv=new DataView(all.buffer);const iter=dv.getUint32(4),salt=all.slice(8,24),iv=all.slice(24,36),ct=all.slice(36);
+ const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw.normalize('NFC')),'PBKDF2',false,['deriveKey']);
+ const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:iter,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);
+ const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv},key,ct);return JSON.parse(new TextDecoder().decode(pt))}
+async function famUnlock(pw){const m=$('fammsg');const say_=(t,ok)=>{if(m){m.style.color=ok?'#2fbf71':'#ef3b36';m.textContent=t}};
+ if(!window.crypto||!crypto.subtle){say_('このブラウザでは使えません。Safariで開いてください。');return}
+ say_('しらべています…',true);let j;
+ try{j=await famDecrypt(pw)}catch(e){say_(e&&e.message==='nofile'?'まだ声が用意されていません。':'合言葉がちがいます。');return}
+ let n=0;for(const it of j.items||[]){if(!PHRASES.some(p=>p[0]===it.k))continue;await DB.put(it.k,{buf:unb64(it.d),type:it.type});recorded.add(it.k);vbuf.delete(it.k);n++}
+ LS.set('fam',1);say_(n+'この ママの声が入りました！',true);setTimeout(()=>{openSettings();if(!LS.get('setup',0))card.insertAdjacentHTML('afterbegin','<p class="note"><b>声が入りました。</b>あそぶ時間をえらんで「スタート」を押してください。</p>');playVoice('あそぼう')},900)}
+// ?koe 付きのリンク：最初に合言葉を聞く（ママの声入り版）
+function openKoe(){card.innerHTML=`<h2>ママの声で あそぶ</h2>
+ <p>このアプリは、ママの声で話しかけてくれます。ママから聞いた<b>合言葉</b>を入れてください。1回入れれば、このスマホではずっとママの声になります。</p>
+ <div class="row"><input type="text" id="fampw" class="txt" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="合言葉" style="flex:1;min-width:0"><button class="opt sel" data-act="fam">声を入れる</button></div><p class="note" id="fammsg" style="font-weight:800"></p>
+ <button class="big ghost" data-act="koeskip">声なしで あそぶ</button>`;modal.classList.add('on')}
 function openSettings(){const left=timer?Math.max(0,Math.ceil((timer.end-Date.now())/60000)):null;
  card.innerHTML=`<h2>せってい</h2>
  <p class="note">${timer?(left>0?`のこり 約${left}分`:'時間が終わっています'):'いまは時間制限なし'}</p>
@@ -727,6 +746,7 @@ function openSettings(){const left=timer?Math.max(0,Math.ceil((timer.end-Date.no
  <h3>なまえ</h3><input type="text" id="nm" maxlength="8" value="${esc(cfg.name||'')}" aria-label="子どものなまえ" class="txt">
  <h3>おとの大きさ</h3><input type="range" id="vol" min="0" max="1" step="0.05" value="${cfg.vol}" aria-label="音量">
  <div class="row"><button class="opt ${cfg.speak?'sel':''}" data-act="speak">${cfg.speak?'こえ：オン':'こえ：オフ'}</button><button class="opt" data-act="help">画面の固定・YouTubeのしかた</button></div>
+ <h3>家族の合言葉（ママの声）</h3>${LS.get('fam',0)?`<p class="note" style="color:#2fbf71;font-weight:800">✓ ママの声が入っています</p>`:`<p class="note">合言葉を入れると、ママが録音した声がこのスマホにも入ります。</p><div class="row"><input type="text" id="fampw" class="txt" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="合言葉" style="flex:1;min-width:0"><button class="opt sel" data-act="fam">声を入れる</button></div><p class="note" id="fammsg" style="font-weight:800"></p>`}
  <button class="big" style="background:#ff5fa2" data-act="recpage">ママの声を録音する</button>
  <div class="row" style="margin-top:8px"><button class="opt" data-act="test">おとのテスト</button></div><p class="note" id="testres"></p>
  <button class="big" data-act="go">この時間で スタート（子どもにわたす）</button>
@@ -838,7 +858,8 @@ function start(d){
  const t=LS.get('timer',null);timer=t;
  if(timer&&timer.end<=Date.now()){show('end')}else show(d&&SCN[d.cur]?d.cur:'home');
  updateBar();
- if(!LS.get('setup',0)){openSettings();card.insertAdjacentHTML('afterbegin','<p class="note"><b>はじめまして。</b>右上のカギのところを3秒長押しすると、いつでもこの設定にもどれます。</p>')}
+ if(/[?&]koe\b/.test(location.search)&&!LS.get('fam',0)){openKoe()}
+ else if(!LS.get('setup',0)){openSettings();card.insertAdjacentHTML('afterbegin','<p class="note"><b>はじめまして。</b>右上のカギのところを3秒長押しすると、いつでもこの設定にもどれます。</p>')}
  requestAnimationFrame(loop);
  if(document.fonts)document.fonts.ready.then(()=>cur==='home'&&drawIcons());
 }
