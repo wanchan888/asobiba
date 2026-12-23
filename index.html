@@ -658,6 +658,8 @@ card.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)retur
  if(act==='help'){openHelp()}
  if(act==='recpage'){openRec()}
  if(act==='bulk'){openBulk()}
+ if(act==='vexport'){exportVoices()}
+ if(act==='vimport'){const f=$('vfile');if(f){f.value='';f.click()}}
  if(act==='bstart'){bulkStart()}
  if(act==='bnext'){bulkMark(true)}
  if(act==='bskip'){bulkMark(false)}
@@ -672,6 +674,7 @@ card.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)retur
    const r=$('testres');if(r)r.textContent=(st==='running'?'「ピーポー」が聞こえたら音はOKです。聞こえなければ本体の音量ボタンを上げてください。':'音がまだ止まっています。もう一度押してください。')+`（状態: ${st} / ${ses}）`},400)}
  if(act==='back'){openSettings()}
 });
+card.addEventListener('change',e=>{if(e.target.id==='vfile'&&e.target.files[0])importVoices(e.target.files[0])});
 card.addEventListener('input',e=>{if(e.target.id==='nm'){cfg.name=e.target.value.trim();saveCfg();setTitle();return}if(e.target.id==='vol'){cfg.vol=+e.target.value;saveCfg();audio();SFX.pop(660)}});
 function openSettings(){const left=timer?Math.max(0,Math.ceil((timer.end-Date.now())/60000)):null;
  card.innerHTML=`<h2>せってい</h2>
@@ -748,11 +751,28 @@ async function bulkFinish(){if(!bulk)return;const B=bulk;bulk=null;card.innerHTM
    await DB.put(m.k,{buf:encWav(seg,rate),type:'audio/wav'});recorded.add(m.k);vbuf.delete(m.k);saved++}}
  catch(e){}
  openRec();const msg=$('recmsg');if(msg){msg.style.color=saved?'#2fbf71':'#ef3b36';msg.textContent=saved?`${saved}こ の声を保存しました！ ▶で聞いて、気になるものだけ録りなおしてください。`:'声が見つかりませんでした。もう一度ためしてください。'}}
+/* 声をほかの端末へ送る・読み込む */
+const b64=buf=>{const u=new Uint8Array(buf);let s2='';for(let i=0;i<u.length;i+=0x8000)s2+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s2)};
+const unb64=t=>{const s2=atob(t),u=new Uint8Array(s2.length);for(let i=0;i<s2.length;i++)u[i]=s2.charCodeAt(i);return u.buffer};
+function recMsg(t,ok){const m=$('recmsg');if(m){m.style.color=ok?'#2fbf71':'#ef3b36';m.textContent=t}}
+async function exportVoices(){try{const ks=await DB.keys();if(!ks.length){recMsg('まだ録音した声がありません。');return}
+ const items=[];for(const k of ks){const r=await DB.get(k);if(r&&r.buf)items.push({k,type:r.type||'audio/wav',d:b64(r.buf)})}
+ const blob=new Blob([JSON.stringify({app:'asobiba-voice',v:1,items})],{type:'application/json'});const file=new File([blob],'mama-koe.json',{type:'application/json'});
+ if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:'ママの声'});recMsg('送りました。iPadで「送られた声を読み込む」を押してください。',true)}catch(e){if(e.name!=='AbortError')recMsg('送れませんでした。もう一度ためしてください。')}return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='mama-koe.json';document.body.appendChild(a);a.click();a.remove();recMsg('「mama-koe.json」を保存しました。ファイルアプリからiPadへ送ってください。',true)}
+ catch(e){recMsg('送れませんでした。（'+(e.name||'')+'）')}}
+async function importVoices(f){try{const j=JSON.parse(await f.text());if(j.app!=='asobiba-voice'||!Array.isArray(j.items))throw new Error('bad');
+ let n=0;for(const it of j.items){if(!PHRASES.some(p=>p[0]===it.k))continue;await DB.put(it.k,{buf:unb64(it.d),type:it.type});recorded.add(it.k);vbuf.delete(it.k);n++}
+ openRec();recMsg(n+'こ の声を読み込みました！',true)}catch(e){recMsg('このファイルは読み込めませんでした。「mama-koe.json」を選んでください。')}}
 function openRec(){card.innerHTML=`<h2>ママの声を録音する</h2>
  <p class="note">「● ろくおん」を押して言葉を言い、「■ とめる」を押します。すぐに再生されます。録音はこのiPhone（iPad）の中にだけ保存されます。iPhoneとiPadはそれぞれ録音してください。</p>
  <button class="big" style="background:#8b4dff;margin:4px 0 10px" data-act="bulk">まとめ録り（つづけて読むだけ）</button>
  <p class="note" id="recmsg" style="color:#ef3b36;font-weight:800"></p>
  <div class="recs">${PHRASES.map(([k,t])=>`<div class="recrow"><span>${recorded.has(k)?'✓ ':''}${esc(t)}</span><button class="rb" data-act="rec" data-k="${k}">● ろくおん</button>${recorded.has(k)?`<button class="rb pl" data-act="play" data-k="${k}" aria-label="きく">▶</button><button class="rb dl" data-act="del" data-k="${k}" aria-label="けす">×</button>`:''}</div>`).join('')}</div>
+ <h3>iPadなど、ほかの端末でも使う</h3>
+ <div class="row"><button class="opt" data-act="vexport">声を送る（AirDrop）</button><button class="opt" data-act="vimport">送られた声を読み込む</button></div>
+ <input type="file" id="vfile" accept=".json,application/json,text/plain" hidden>
+ <p class="note">録音したiPhoneで「声を送る」→ AirDropでiPadへ。iPadでこのアプリを開いて「送られた声を読み込む」→「ダウンロード」の中のファイルを選びます。</p>
  <div class="row" style="margin-top:12px"><button class="opt ${cfg.tts?'sel':''}" data-act="tts">${cfg.tts?'録音がない言葉は機械の声：オン':'録音がない言葉は機械の声：オフ'}</button></div>
  <p class="note">ポチポチの文字の読み上げは、いつも機械の声です。</p>
  <button class="big ghost" data-act="recback">もどる</button>`}
