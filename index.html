@@ -64,6 +64,10 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 .key{height:clamp(44px,8vh,72px);border-radius:12px;font-weight:800;font-size:clamp(20px,4vw,32px);color:#fff;box-shadow:0 5px 0 rgba(0,0,0,.35)}
 .key:active,.key.hit{transform:translateY(4px);box-shadow:0 1px 0 rgba(0,0,0,.35);filter:brightness(1.25)}
 
+#kbbtn{position:absolute;left:50%;top:calc(max(10px,env(safe-area-inset-top)) + 80px);transform:translateX(-50%);display:flex;align-items:center;gap:8px;height:56px;padding:0 20px;border-radius:28px;background:#fff;box-shadow:0 5px 0 rgba(0,0,0,.18);font-weight:800;font-size:18px;z-index:5}
+#kbbtn svg{width:34px;height:24px}#kbbtn.on{background:#1d2b4a;color:#fff}#kbbtn.on svg *{stroke:#fff}
+#kbin{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;font-size:16px;border:0;padding:0}
+#type.kbopen #keys{display:none}
 /* end screen */
 #end{background:#1b2350;color:#fff;text-align:center;z-index:30}
 #end canvas{position:absolute;inset:0}
@@ -126,7 +130,7 @@ input[type=range]{width:100%;height:44px}
 <section id="dance" class="screen"><canvas></canvas>
  <button id="song" aria-label="きょくを かえる"><svg viewBox="0 0 54 54"><path d="M22 10v24a7 7 0 1 0 4 6V18l16-4v14a7 7 0 1 0 4 6V6z" fill="#8b4dff"/></svg><span><i class="on"></i><i></i><i></i></span></button>
  <div id="moves"></div></section>
-<section id="type" class="screen"><canvas></canvas><div id="keys"></div></section>
+<section id="type" class="screen"><canvas></canvas><button id="kbbtn" aria-label="キーボードを出す"><svg viewBox="0 0 40 28"><rect x="2" y="2" width="36" height="24" rx="5" fill="none" stroke="#1d2b4a" stroke-width="3"/><path d="M8 9h3M15 9h3M22 9h3M29 9h3M8 15h3M15 15h3M22 15h3M29 15h3M12 21h16" stroke="#1d2b4a" stroke-width="3" stroke-linecap="round"/></svg><span>キーボード</span></button><input id="kbin" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="キーボード入力"><div id="keys"></div></section>
 <section id="end" class="screen"><canvas></canvas><p>おしまい<br>またね</p><div class="hint">おとなの方へ<br>右上のカギを3秒長押しで<br>ホームにもどれます</div></section>
 
 <div id="modal" role="dialog" aria-modal="true"><div class="card" id="card"></div></div>
@@ -573,14 +577,25 @@ scenes.dance=(()=>{const cv=document.querySelector('#dance canvas');
 scenes.type=(()=>{const cv=document.querySelector('#type canvas');const chars='ABCDEFGHIJKLMNOPQRSTUVWXYZあいうえおか'.split('');let renT=9,fly=[],count=0,bg=0,bgs=['#fff3c4','#d9f2ff','#ffe0ef','#dff7e6','#ece0ff'],vehicles=[];
  const keys=$('keys');keys.innerHTML=chars.map((ch,i)=>`<button class="key" data-ch="${ch}" style="background:${COLORS[i%7]}">${ch}</button>`).join('');
  const scale=[523,587,659,784,880,1046,1175,1318];let lastSay=0;
- function hit(ch,col){const r=cv.getBoundingClientRect();const top=r.height-keys.offsetHeight;
-  renT=0;fly.push({ch,x:rnd(60,r.width-60),y:top*rnd(0.35,0.8),s:0.2,vy:rnd(-60,-20),r:rnd(-0.4,0.4),c:col,a:1});if(fly.length>30)fly.shift();
+ function hit(ch,col){const r=cv.getBoundingClientRect();const top=areaH(r.height);
+  renT=0;fly.push({ch,x:rnd(60,r.width*0.74),y:top*rnd(0.35,0.8),s:0.2,vy:rnd(-60,-20),r:rnd(-0.4,0.4),c:col,a:1});if(fly.length>30)fly.shift();
   SFX.pop(pick(scale));count++;if(count%8===0){bg=(bg+1)%bgs.length}if(count%12===0){vehicles.push({k:pick(['plane','fire','police','amb','train']),x:-0.2});SFX.jet()}
-  const n=performance.now();if(n-lastSay>700){tts(ch);lastSay=n}}
+  const n=performance.now();if(n-lastSay>700&&/\S/.test(ch)){tts(ch);lastSay=n}}
+ const areaH=h=>{const vv=window.visualViewport;return Math.min(h-keys.offsetHeight,vv?vv.height:h)};
+ // 画面のキーボード（iPhone・iPadの本物のキーボード）
+ const kbin=$('kbin'),kbbtn=$('kbbtn'),sec=$('type');let prev='';
+ const fire=raw=>{let ch=raw;if(!/\S/.test(ch))ch=pick(chars);ch=ch.toUpperCase();const b=[...keys.children].find(x=>x.dataset.ch===ch);hit(ch,b?b.style.background:pick(COLORS))};
+ kbbtn.addEventListener('click',()=>{if(sec.classList.contains('kbopen')){kbin.blur();return}kbin.value='';prev='';kbin.focus()});
+ kbin.addEventListener('focus',()=>{sec.classList.add('kbopen');kbbtn.classList.add('on');kbbtn.querySelector('span').textContent='とじる'});
+ kbin.addEventListener('blur',()=>{sec.classList.remove('kbopen');kbbtn.classList.remove('on');kbbtn.querySelector('span').textContent='キーボード'});
+ kbin.addEventListener('input',e=>{const v=kbin.value;if(v.length>prev.length){const add=v.startsWith(prev)?v.slice(prev.length):v.slice(-1);[...add].slice(-5).forEach((ch,i)=>setTimeout(()=>fire(ch),i*90))}else if(e.inputType==='deleteContentBackward')fire(' ');prev=v;
+  if(!e.isComposing&&v.length>12){kbin.value='';prev=''}});
+ kbin.addEventListener('compositionend',()=>setTimeout(()=>{kbin.value='';prev=''},0));
+ kbin.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();fire(' ')}else if(e.key==='Backspace'&&!kbin.value){e.preventDefault();fire(' ')}});
  keys.addEventListener('pointerdown',e=>{const b=e.target.closest('.key');if(!b)return;e.preventDefault();hit(b.dataset.ch,b.style.background)});
- addEventListener('keydown',e=>{if(cur!=='type'||locked())return;e.preventDefault();let ch=e.key.length===1?e.key.toUpperCase():pick(chars);
+ addEventListener('keydown',e=>{if(cur!=='type'||locked()||e.target===kbin||e.metaKey||e.ctrlKey)return;e.preventDefault();let ch=e.key.length===1?e.key.toUpperCase():pick(chars);
   const b=[...keys.children].find(x=>x.dataset.ch===ch);if(b){b.classList.add('hit');setTimeout(()=>b.classList.remove('hit'),120)}hit(ch,b?b.style.background:pick(COLORS))});
- return {draw(dt,t){const {c,w,h}=fit(cv);const top=h-keys.offsetHeight;c.fillStyle=bgs[bg];c.fillRect(0,0,w,h);
+ return {draw(dt,t){const {c,w,h}=fit(cv);const top=areaH(h);c.fillStyle=bgs[bg];c.fillRect(0,0,w,h);
   const s=Math.min(w,top)/500;
   for(const v of vehicles){v.x+=dt*0.25;if(v.k==='plane')drawPlane(c,v.x*w,top*0.3,s*1.2,'#fff','#3fa9f5',0);else drawCar(c,v.k,v.x*w,top*0.95,s*1.1,t)}
   vehicles=vehicles.filter(v=>v.x<1.3);
@@ -590,7 +605,7 @@ scenes.type=(()=>{const cv=document.querySelector('#type canvas');const chars='A
   renT+=dt;const rs=top/520;const hop=renT<0.4?Math.sin(renT/0.4*Math.PI):0;
   drawRen(c,w-70*rs-10,top-8,rs,{jump:hop*30,armL:0.3+hop*2.4,armR:0.3+hop*2.4,mouth:hop>0?'open':null,shirt:'#ff8a1f'});
   if(!fly.length){c.fillStyle=INK;c.font=`800 ${Math.max(22,w/24)}px "M PLUS Rounded 1c",sans-serif`;c.textAlign='center';c.fillText('ポチポチ おしてね',w/2,top*0.5)}
- },enter(){say('ポチポチ')}}})();
+ },enter(){say('ポチポチ')},leave(){kbin.blur()}}})();
 
 // end screen
 scenes.end={stars:Array.from({length:60},()=>[Math.random(),Math.random()*0.7,Math.random()*2+1]),px:0,draw(dt,t){const cv=document.querySelector('#end canvas');const {c,w,h}=fit(cv);
