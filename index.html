@@ -90,6 +90,8 @@ body.ended #lock{background:rgba(255,255,255,.14)}body.ended #lock svg.k{opacity
 .ghost{background:#eef3fb;color:var(--ink)}
 .note{color:#5a6684;font-size:14px}
 .txt{width:100%;font:inherit;font-size:18px;padding:10px 12px;border:2px solid #d5deec;border-radius:12px}
+.recs{display:grid;gap:6px}.recrow{display:flex;align-items:center;gap:6px;padding:6px 0;border-bottom:1px solid #eef1f6}.recrow span{flex:1;font-size:16px}
+.rb{min-height:44px;padding:0 12px;border-radius:12px;background:#ffe0ef;font-weight:800;font-size:15px}.rb.recing{background:#ef3b36;color:#fff}.rb.pl{background:#d9f2ff}.rb.dl{background:#eef1f6}
 .err{color:var(--red);text-align:center;min-height:24px;font-weight:800}
 input[type=range]{width:100%;height:44px}
 @media (prefers-reduced-motion:reduce){.tile,.key,.mv,.cb{transition:none}}
@@ -186,9 +188,24 @@ function pickVoice(){try{const vs=speechSynthesis.getVoices().filter(v=>/^ja/i.t
  const score=v=>(/premium|プレミアム/i.test(v.name)?4:0)+(/enhanced|拡張/i.test(v.name)?3:0)+(/kyoko|o-?ren|hattori/i.test(v.name)?1:0)-(/eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley|novelty/i.test(v.name)?5:0);
  bestVoice=vs.sort((a,b)=>score(b)-score(a))[0]}catch(e){}}
 try{pickVoice();speechSynthesis.addEventListener('voiceschanged',pickVoice)}catch(e){}
-function say(text){if(!cfg.speak)return;try{const s=window.speechSynthesis;if(!s)return;s.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';if(bestVoice)u.voice=bestVoice;u.rate=1.0;u.pitch=1.0;u.volume=Math.min(1,cfg.vol+0.2);u.onend=u.onerror=()=>{if(AC&&AC.state!=='running')AC.resume().catch(()=>{})};s.speak(u)}catch(e){}}
+function tts(text){if(!cfg.speak)return;try{const s=window.speechSynthesis;if(!s)return;s.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';if(bestVoice)u.voice=bestVoice;u.rate=1.0;u.pitch=1.0;u.volume=Math.min(1,cfg.vol+0.2);u.onend=u.onerror=()=>{if(AC&&AC.state!=='running')AC.resume().catch(()=>{})};s.speak(u)}catch(e){}}
+/* ---------- ママの声（録音はこの端末の中だけに保存） ---------- */
+const PHRASES=[['あそぼう','あそぼう！（「れんくん、あそぼう！」など自由に）'],['ひこうき','ひこうき！'],['ユンボ','ユンボ！'],['ダンプカーいってらっしゃい','ダンプカー、いってらっしゃい'],['ピーポー','ピーポー！'],
+ ['しょうぼうしゃ','しょうぼうしゃ'],['パトカー','パトカー'],['きゅうきゅうしゃ','きゅうきゅうしゃ'],['きいろいユンボ','きいろい ユンボ'],['あおいユンボ','あおい ユンボ'],['トラック','トラック'],['クレーンしゃ','クレーンしゃ'],['バス','バス'],['でんしゃ','でんしゃ'],['ヘリコプター','ヘリコプター'],
+ ['おどろう','おどろう！'],['ばんざーい','ばんざーい'],['くるくる','くるくる〜'],['ジャンプ','ジャンプ！'],['ぱちぱち','ぱちぱち'],['イェーイ','イェーイ！'],['ばんざいできるかな','ばんざい できるかな？'],['つぎのきょく','つぎの きょく！'],
+ ['ポチポチ','ポチポチ'],['もうすぐおしまいだよ','もうすぐ おしまいだよ'],['おしまいまたね','おしまい、またね']];
+const norm=t=>String(t).replace(/[\s、。！？!?〜~・]/g,'');
+const DB={p:null,open(){return this.p||(this.p=new Promise((res,rej)=>{try{const r=indexedDB.open('kidsplay',1);r.onupgradeneeded=()=>r.result.createObjectStore('voice');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}}))},
+ async tx(mode,fn){const d=await this.open();return new Promise((res,rej)=>{const t=d.transaction('voice',mode),q=fn(t.objectStore('voice'));t.oncomplete=()=>res(q&&q.result);t.onerror=()=>rej(t.error)})},
+ get(k){return this.tx('readonly',s=>s.get(k))},put(k,v){return this.tx('readwrite',s=>s.put(v,k))},del(k){return this.tx('readwrite',s=>s.delete(k))},keys(){return this.tx('readonly',s=>s.getAllKeys())}};
+const recorded=new Set(),vbuf=new Map();let vsrc=null;
+DB.keys().then(ks=>ks.forEach(k=>recorded.add(k))).catch(()=>{});
+async function playVoice(k){const a=audio();if(!a)return;try{let b=vbuf.get(k);if(!b){const r=await DB.get(k);if(!r)return;b=await new Promise((res,rej)=>a.decodeAudioData(r.buf.slice(0),res,rej));vbuf.set(k,b)}
+ try{vsrc&&vsrc.stop()}catch(e){}const src=a.createBufferSource(),g=a.createGain();g.gain.value=1.8;src.buffer=b;src.connect(g);g.connect(master);src.start();vsrc=src}catch(e){}}
+// say: 録音があればママの声、なければ何も言わない
+function say(text){if(!cfg.speak)return;const k=norm(text);if(recorded.has(k))playVoice(k);else if(cfg.tts)tts(text)}
 function cut(){if(AC&&master){try{master.disconnect();master=AC.createGain();master.gain.value=cfg.vol*0.5;master.connect(AC.destination)}catch(e){}}}
-function hush(){try{speechSynthesis.cancel()}catch(e){}stopBeat();try{stopAllVoices()}catch(e){}if(AC){try{master.gain.cancelScheduledValues(0);master.disconnect();master=AC.createGain();master.connect(AC.destination)}catch(e){}}}
+function hush(){try{speechSynthesis.cancel()}catch(e){}try{vsrc&&vsrc.stop()}catch(e){}stopBeat();try{stopAllVoices()}catch(e){}if(AC){try{master.gain.cancelScheduledValues(0);master.disconnect();master=AC.createGain();master.connect(AC.destination)}catch(e){}}}
 
 /* ---------- canvas helpers ---------- */
 function fit(cv){const r=cv.getBoundingClientRect(),d=Math.min(2,devicePixelRatio||1);const w=Math.max(1,r.width),h=Math.max(1,r.height);
@@ -558,7 +575,7 @@ scenes.type=(()=>{const cv=document.querySelector('#type canvas');const chars='A
  function hit(ch,col){const r=cv.getBoundingClientRect();const top=r.height-keys.offsetHeight;
   renT=0;fly.push({ch,x:rnd(60,r.width-60),y:top*rnd(0.35,0.8),s:0.2,vy:rnd(-60,-20),r:rnd(-0.4,0.4),c:col,a:1});if(fly.length>30)fly.shift();
   SFX.pop(pick(scale));count++;if(count%8===0){bg=(bg+1)%bgs.length}if(count%12===0){vehicles.push({k:pick(['plane','fire','police','amb','train']),x:-0.2});SFX.jet()}
-  const n=performance.now();if(n-lastSay>700){say(ch);lastSay=n}}
+  const n=performance.now();if(n-lastSay>700){tts(ch);lastSay=n}}
  keys.addEventListener('pointerdown',e=>{const b=e.target.closest('.key');if(!b)return;e.preventDefault();hit(b.dataset.ch,b.style.background)});
  addEventListener('keydown',e=>{if(cur!=='type'||locked())return;e.preventDefault();let ch=e.key.length===1?e.key.toUpperCase():pick(chars);
   const b=[...keys.children].find(x=>x.dataset.ch===ch);if(b){b.classList.add('hit');setTimeout(()=>b.classList.remove('hit'),120)}hit(ch,b?b.style.background:pick(COLORS))});
@@ -633,11 +650,17 @@ card.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)retur
  const act=b.dataset.act;
  if(act==='min'){cfg.mins=+b.dataset.v;saveCfg();card.querySelectorAll('[data-act=min]').forEach(x=>x.classList.toggle('sel',x===b))}
  if(act==='speak'){cfg.speak=!cfg.speak;saveCfg();b.textContent=cfg.speak?'こえ：オン':'こえ：オフ';b.classList.toggle('sel',cfg.speak)}
- if(act==='go'){startTimer(cfg.mins);LS.set('setup',1);modal.classList.remove('on');show('home');say((cfg.name?cfg.name+'くん、':'')+'あそぼう！')}
- if(act==='close'){modal.classList.remove('on')}
+ if(act==='go'){startTimer(cfg.mins);LS.set('setup',1);modal.classList.remove('on');show('home');say('あそぼう！')}
+ if(act==='close'){stopMic();modal.classList.remove('on')}
  if(act==='home'){startTimer(0);modal.classList.remove('on');show('home')}
  if(act==='stop'){timer={end:Date.now()-1,total:60000,warned:true};LS.set('timer',timer);modal.classList.remove('on')}
  if(act==='help'){openHelp()}
+ if(act==='recpage'){openRec()}
+ if(act==='rec'){toggleRec(b.dataset.k,b)}
+ if(act==='play'){playVoice(b.dataset.k)}
+ if(act==='del'){DB.del(b.dataset.k).then(()=>{recorded.delete(b.dataset.k);vbuf.delete(b.dataset.k);openRec()})}
+ if(act==='tts'){cfg.tts=!cfg.tts;saveCfg();openRec()}
+ if(act==='recback'){stopMic();openSettings()}
  if(act==='test'){const a=audio();const t=a?a.currentTime:0;if(a){tone(960,t,0.6,'square',0.15);tone(770,t+0.65,0.6,'square',0.15)}
   setTimeout(()=>{const st=AC?AC.state:'なし';let ses='';try{ses=navigator.audioSession?navigator.audioSession.type:'未対応'}catch(e){ses='?'}
    const r=$('testres');if(r)r.textContent=(st==='running'?'「ピーポー」が聞こえたら音はOKです。聞こえなければ本体の音量ボタンを上げてください。':'音がまだ止まっています。もう一度押してください。')+`（状態: ${st} / ${ses}）`},400)}
@@ -652,12 +675,33 @@ function openSettings(){const left=timer?Math.max(0,Math.ceil((timer.end-Date.no
  <h3>なまえ</h3><input type="text" id="nm" maxlength="8" value="${esc(cfg.name||'')}" aria-label="子どものなまえ" class="txt">
  <h3>おとの大きさ</h3><input type="range" id="vol" min="0" max="1" step="0.05" value="${cfg.vol}" aria-label="音量">
  <div class="row"><button class="opt ${cfg.speak?'sel':''}" data-act="speak">${cfg.speak?'こえ：オン':'こえ：オフ'}</button><button class="opt" data-act="help">画面の固定・YouTubeのしかた</button></div>
+ <button class="big" style="background:#ff5fa2" data-act="recpage">ママの声を録音する</button>
  <div class="row" style="margin-top:8px"><button class="opt" data-act="test">おとのテスト</button></div><p class="note" id="testres"></p>
  <button class="big" data-act="go">この時間で スタート（子どもにわたす）</button>
  <button class="big" style="background:#3fa9f5" data-act="home">ホームにもどる（時間制限なし）</button>
  <button class="big ghost" data-act="close">とじる（時間はそのまま）</button>
  <button class="big" style="background:#ef3b36" data-act="stop">いますぐ おしまいにする</button>`;
  modal.classList.add('on')}
+let mic=null,mrec=null,recKey=null,recTimer=0;
+function stopMic(){try{mrec&&mrec.state!=='inactive'&&mrec.stop()}catch(e){}if(mic){mic.getTracks().forEach(t=>t.stop());mic=null}try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}}
+async function toggleRec(k,btn){const msg=$('recmsg');
+ if(mrec&&mrec.state==='recording'){clearTimeout(recTimer);mrec.stop();return}
+ try{try{if(navigator.audioSession)navigator.audioSession.type='play-and-record'}catch(e){}
+  if(!mic)mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+  const chunks=[];mrec=new MediaRecorder(mic);recKey=k;
+  mrec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
+  mrec.onstop=async()=>{const blob=new Blob(chunks,{type:mrec.mimeType||'audio/mp4'});const buf=await blob.arrayBuffer();
+   try{await DB.put(recKey,{buf,type:blob.type});recorded.add(recKey);vbuf.delete(recKey);try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}openRec();playVoice(recKey)}catch(e){if(msg)msg.textContent='保存できませんでした。もう一度ためしてください。'}};
+  mrec.start();btn.textContent='■ とめる';btn.classList.add('recing');if(msg)msg.textContent='録音中… 言い終わったら「とめる」（4秒で自動でとまります）';
+  recTimer=setTimeout(()=>{if(mrec&&mrec.state==='recording')mrec.stop()},4000)}
+ catch(e){if(msg)msg.textContent='マイクが使えませんでした。Safariで開いて、マイクを「許可」してください。（claude.aiのリンクでは録音できません）'}}
+function openRec(){card.innerHTML=`<h2>ママの声を録音する</h2>
+ <p class="note">「● ろくおん」を押して言葉を言い、「■ とめる」を押します。すぐに再生されます。録音はこのiPhone（iPad）の中にだけ保存されます。iPhoneとiPadはそれぞれ録音してください。</p>
+ <p class="note" id="recmsg" style="color:#ef3b36;font-weight:800"></p>
+ <div class="recs">${PHRASES.map(([k,t])=>`<div class="recrow"><span>${recorded.has(k)?'✓ ':''}${esc(t)}</span><button class="rb" data-act="rec" data-k="${k}">● ろくおん</button>${recorded.has(k)?`<button class="rb pl" data-act="play" data-k="${k}" aria-label="きく">▶</button><button class="rb dl" data-act="del" data-k="${k}" aria-label="けす">×</button>`:''}</div>`).join('')}</div>
+ <div class="row" style="margin-top:12px"><button class="opt ${cfg.tts?'sel':''}" data-act="tts">${cfg.tts?'録音がない言葉は機械の声：オン':'録音がない言葉は機械の声：オフ'}</button></div>
+ <p class="note">ポチポチの文字の読み上げは、いつも機械の声です。</p>
+ <button class="big ghost" data-act="recback">もどる</button>`}
 function openHelp(){card.innerHTML=`<h2>画面を固定する（アクセスガイド）</h2>
  <p>iPhone・iPadの機能で、このアプリから出られなくなります。はじめに一度だけ設定します。</p>
  <ol><li>「設定」→「アクセシビリティ」→「アクセスガイド」をオン</li><li>「パスコード設定」で、ふだんと別の数字を決める（Face IDもオン可）</li><li>このページを開いて、<b>サイドボタン（ホームボタン）を3回</b>押す</li><li>左下「オプション」で「時間制限」も入れると二重に安心</li><li>右上「開始」。終わるときはもう一度3回押してパスコード</li></ol>
