@@ -180,7 +180,13 @@ const SFX={
  chime(){const t=now();[784,659,523].forEach((f,i)=>tone(f,t+i*0.35,0.6,'sine',0.3))},
  bye(){const t=now();[523,659,784,1046].forEach((f,i)=>tone(f,t+i*0.25,0.7,'sine',0.25))}
 };
-function say(text){if(!cfg.speak)return;try{const s=window.speechSynthesis;if(!s)return;s.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';u.rate=0.95;u.pitch=1.3;u.volume=Math.min(1,cfg.vol+0.2);u.onend=u.onerror=()=>{if(AC&&AC.state!=='running')AC.resume().catch(()=>{})};s.speak(u)}catch(e){}}
+// いちばん自然に聞こえる日本語の声を選ぶ（拡張・プレミアム版があればそれ）
+let bestVoice=null;
+function pickVoice(){try{const vs=speechSynthesis.getVoices().filter(v=>/^ja/i.test(v.lang));if(!vs.length)return;
+ const score=v=>(/premium|プレミアム/i.test(v.name)?4:0)+(/enhanced|拡張/i.test(v.name)?3:0)+(/kyoko|o-?ren|hattori/i.test(v.name)?1:0)-(/eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley|novelty/i.test(v.name)?5:0);
+ bestVoice=vs.sort((a,b)=>score(b)-score(a))[0]}catch(e){}}
+try{pickVoice();speechSynthesis.addEventListener('voiceschanged',pickVoice)}catch(e){}
+function say(text){if(!cfg.speak)return;try{const s=window.speechSynthesis;if(!s)return;s.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';if(bestVoice)u.voice=bestVoice;u.rate=1.0;u.pitch=1.0;u.volume=Math.min(1,cfg.vol+0.2);u.onend=u.onerror=()=>{if(AC&&AC.state!=='running')AC.resume().catch(()=>{})};s.speak(u)}catch(e){}}
 function cut(){if(AC&&master){try{master.disconnect();master=AC.createGain();master.gain.value=cfg.vol*0.5;master.connect(AC.destination)}catch(e){}}}
 function hush(){try{speechSynthesis.cancel()}catch(e){}stopBeat();try{stopAllVoices()}catch(e){}if(AC){try{master.gain.cancelScheduledValues(0);master.disconnect();master=AC.createGain();master.connect(AC.destination)}catch(e){}}}
 
