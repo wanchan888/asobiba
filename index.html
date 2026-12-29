@@ -167,17 +167,23 @@ function silentWav(){const n=800,b=new ArrayBuffer(44+n*2),v=new DataView(b);con
  return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))}
 // マナーモード対策：無音を流し続けて「音楽再生」扱いにする。共有画面や録音のあと止まるので、タップのたびに再開する
 let silentEl=null,micOn=false;
-function unlockSession(){if(micOn)return;unlocked=true;
+let userStop=false,ownPause=false;
+function pauseSilent(){try{if(silentEl&&!silentEl.paused){ownPause=true;silentEl.pause()}}catch(e){}}
+function unlockSession(){if(micOn||userStop)return;unlocked=true;
  try{if(navigator.audioSession&&navigator.audioSession.type!=='playback')navigator.audioSession.type='playback'}catch(e){}
- try{if(!silentEl){silentEl=new Audio(silentWav());silentEl.loop=true;silentEl.setAttribute('playsinline','');silentEl.preload='auto'}
+ try{if(!silentEl){silentEl=new Audio(silentWav());silentEl.loop=true;silentEl.addEventListener('pause',()=>{if(ownPause){ownPause=false;return}userStopAll()});silentEl.setAttribute('playsinline','');silentEl.preload='auto'}
   if(silentEl.paused){const p=silentEl.play();if(p&&p.catch)p.catch(()=>{})}}catch(e){}}
 // アプリを閉じた・ほかのアプリに切りかえた → 音を ぜんぶ止める。もどったら また鳴らせるように
 let beatWas=false,asleep=false;
 function sleepAudio(){if(asleep)return;asleep=true;beatWas=beatOn;try{stopBeat()}catch(e){}try{stopAllVoices()}catch(e){}try{speechSynthesis.cancel()}catch(e){}try{vsrc&&vsrc.stop()}catch(e){}try{vtag&&vtag.pause()}catch(e){}
- try{silentEl&&silentEl.pause()}catch(e){}try{AC&&AC.state==='running'&&AC.suspend()}catch(e){}}
-function wakeAudio(){if(!asleep)return;asleep=false;try{if(AC&&AC.state!=='running')AC.resume().catch(()=>{})}catch(e){}if(unlocked&&!micOn&&cur!=='end')unlockSession();if(beatWas&&cur==='dance')startBeat();beatWas=false}
+ pauseSilent();try{AC&&AC.state==='running'&&AC.suspend()}catch(e){}}
+function wakeAudio(){if(!asleep||userStop)return;asleep=false;try{if(AC&&AC.state!=='running')AC.resume().catch(()=>{})}catch(e){}if(unlocked&&!micOn&&cur!=='end')unlockSession();if(beatWas&&cur==='dance')startBeat();beatWas=false}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)sleepAudio();else wakeAudio()});
-addEventListener('pagehide',sleepAudio);addEventListener('pageshow',()=>{if(!document.hidden)wakeAudio()});
+addEventListener('pagehide',sleepAudio);
+// コントロールセンターの「停止」→ ほんとうに止める。つぎに画面をさわるまで 勝手に鳴らさない
+function userStopAll(){userStop=true;asleep=false;sleepAudio()}
+try{if(navigator.mediaSession){for(const a of['pause','stop'])navigator.mediaSession.setActionHandler(a,userStopAll);navigator.mediaSession.setActionHandler('play',()=>{})}}catch(e){}
+document.addEventListener('pointerdown',()=>{if(userStop){userStop=false;wakeAudio()}},true);document.addEventListener('keydown',()=>{if(userStop){userStop=false;wakeAudio()}},true);addEventListener('pageshow',()=>{if(!document.hidden)wakeAudio()});
 function audio(){
  unlockSession();
  if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)();master=AC.createGain();master.connect(AC.destination)}catch(e){return null}}
@@ -766,7 +772,7 @@ const SONGS=[
  {bpm:122,bg:'#24124f',floor:'#3a1f7a',roots:[130.8,98,110,87.3],ch:[[0,4,7],[-5,-1,2],[-3,0,4],[-7,-3,0]],rh:[1,0,1,0,1,0,0,1,1,0,1,0,1,0,0,0],lead:'triangle',kick:[1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0],clap:[0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0],hat:[0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,1]},
  {bpm:128,bg:'#0b2a5b',floor:'#12408a',roots:[110,87.3,130.8,98],ch:[[-3,0,4],[-7,-3,0],[0,4,7],[-5,-1,2]],rh:[1,0,0,1,0,0,1,0,0,0,1,0,1,0,0,0],lead:'square',kick:[1,0,0,0,1,0,0,1,1,0,0,0,1,0,0,0],clap:[0,0,0,0,1,0,0,0,0,0,0,0,1,0,1,0],hat:[1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0]},
  {bpm:108,bg:'#7a1460',floor:'#a3237f',roots:[87.3,146.8,116.5,130.8],ch:[[-7,-3,0],[2,5,9],[-2,2,5],[0,4,7]],rh:[1,0,1,1,0,0,1,0,1,0,1,1,0,0,1,0],lead:'sine',kick:[1,0,0,0,0,0,1,0,1,0,0,0,0,0,0,0],clap:[0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0],hat:[0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1]}];
-function sched(){if(cur!=='dance'||asleep){stopBeat();return}const a=audio();if(!a)return;while(nextT<a.currentTime+0.15){const S=SONGS[songI],st=beatStep%16,bar=Math.floor(beatStep/16)%4,T=nextT;
+function sched(){if(cur!=='dance'||asleep||userStop){stopBeat();return}const a=audio();if(!a)return;while(nextT<a.currentTime+0.15){const S=SONGS[songI],st=beatStep%16,bar=Math.floor(beatStep/16)%4,T=nextT;
   if(S.kick[st])tone(150,T,0.25,'sine',0.8,40);
   if(S.clap[st]){noise(T,0.15,'bandpass',1800,0.4);noise(T+0.012,0.12,'bandpass',1400,0.3)}
   if(S.hat[st])noise(T,0.04,'highpass',8000,0.1);
@@ -1400,7 +1406,7 @@ function tickTimer(){if(!timer){$('tbar').classList.remove('show');return}const 
  const p=Math.max(0,Math.min(1,1-left/timer.total));$('tfill').style.width=(p*100)+'%';$('tplane').style.left=(p*100)+'%';
  if(cur!=='end')$('tbar').classList.add('show');
  if(left<=60000&&!timer.warned&&left>0){timer.warned=true;if(!MIHON)LS.set('timer',timer);SFX.chime();say('もうすぐ おしまいだよ')}
- if(left<=0&&cur!=='end'){hush();show('end');$('tbar').classList.remove('show');if(document.hidden)sleepAudio();else setTimeout(()=>{SFX.bye();say('おしまい。またね')},300);setTimeout(()=>{if(cur==='end'){try{silentEl&&silentEl.pause()}catch(e){}}},5000)}}
+ if(left<=0&&cur!=='end'){hush();show('end');$('tbar').classList.remove('show');if(document.hidden)sleepAudio();else setTimeout(()=>{SFX.bye();say('おしまい。またね')},300);setTimeout(()=>{if(cur==='end')pauseSilent()},5000)}}
 setInterval(()=>{try{tickTimer()}catch(e){}},1000);
 
 /* ---------- parent gate ---------- */
@@ -1502,7 +1508,7 @@ function stopMic(){try{mrec&&mrec.state!=='inactive'&&mrec.stop()}catch(e){}micO
 async function toggleRec(k,btn){const msg=$('recmsg');
  if(mrec&&mrec.state==='recording'){clearTimeout(recTimer);mrec.stop();return}
  try{try{if(navigator.audioSession)navigator.audioSession.type='play-and-record'}catch(e){}
-  micOn=true;try{if(silentEl)silentEl.pause()}catch(e){}if(!mic)mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+  micOn=true;pauseSilent();if(!mic)mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
   const chunks=[];mrec=new MediaRecorder(mic);recKey=k;
   mrec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
   mrec.onstop=async()=>{const blob=new Blob(chunks,{type:mrec.mimeType||'audio/mp4'});const buf=await blob.arrayBuffer();
@@ -1525,7 +1531,7 @@ function bulkView(){const i=bulk.i,n=PHRASES.length;card.innerHTML=`<h2>まと�
  <div class="row" style="margin-top:10px"><button class="opt" data-act="bskip">とばす</button><button class="opt" data-act="bend">ここでおわる</button></div>`}
 async function bulkStart(){const msg=$('recmsg');
  try{try{if(navigator.audioSession)navigator.audioSession.type='play-and-record'}catch(e){}
-  micOn=true;try{if(silentEl)silentEl.pause()}catch(e){}if(!mic)mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+  micOn=true;pauseSilent();if(!mic)mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
   const chunks=[];const r=new MediaRecorder(mic);bulk={i:0,marks:[],t0:performance.now(),last:0,chunks,r};
   r.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
   r.onstart=()=>{bulk.t0=performance.now();bulk.last=0};
