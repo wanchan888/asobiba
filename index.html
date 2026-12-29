@@ -171,7 +171,13 @@ function unlockSession(){if(micOn)return;unlocked=true;
  try{if(navigator.audioSession&&navigator.audioSession.type!=='playback')navigator.audioSession.type='playback'}catch(e){}
  try{if(!silentEl){silentEl=new Audio(silentWav());silentEl.loop=true;silentEl.setAttribute('playsinline','');silentEl.preload='auto'}
   if(silentEl.paused){const p=silentEl.play();if(p&&p.catch)p.catch(()=>{})}}catch(e){}}
-document.addEventListener('visibilitychange',()=>{if(document.hidden)return;try{if(AC&&AC.state!=='running')AC.resume().catch(()=>{})}catch(e){}});
+// アプリを閉じた・ほかのアプリに切りかえた → 音を ぜんぶ止める。もどったら また鳴らせるように
+let beatWas=false,asleep=false;
+function sleepAudio(){if(asleep)return;asleep=true;beatWas=beatOn;try{stopBeat()}catch(e){}try{stopAllVoices()}catch(e){}try{speechSynthesis.cancel()}catch(e){}try{vsrc&&vsrc.stop()}catch(e){}try{vtag&&vtag.pause()}catch(e){}
+ try{silentEl&&silentEl.pause()}catch(e){}try{AC&&AC.state==='running'&&AC.suspend()}catch(e){}}
+function wakeAudio(){if(!asleep)return;asleep=false;try{if(AC&&AC.state!=='running')AC.resume().catch(()=>{})}catch(e){}if(unlocked&&!micOn&&cur!=='end')unlockSession();if(beatWas&&cur==='dance')startBeat();beatWas=false}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)sleepAudio();else wakeAudio()});
+addEventListener('pagehide',sleepAudio);addEventListener('pageshow',()=>{if(!document.hidden)wakeAudio()});
 function audio(){
  unlockSession();
  if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)();master=AC.createGain();master.connect(AC.destination)}catch(e){return null}}
@@ -757,7 +763,7 @@ const SONGS=[
  {bpm:122,bg:'#24124f',floor:'#3a1f7a',roots:[130.8,98,110,87.3],ch:[[0,4,7],[-5,-1,2],[-3,0,4],[-7,-3,0]],rh:[1,0,1,0,1,0,0,1,1,0,1,0,1,0,0,0],lead:'triangle',kick:[1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0],clap:[0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0],hat:[0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,1]},
  {bpm:128,bg:'#0b2a5b',floor:'#12408a',roots:[110,87.3,130.8,98],ch:[[-3,0,4],[-7,-3,0],[0,4,7],[-5,-1,2]],rh:[1,0,0,1,0,0,1,0,0,0,1,0,1,0,0,0],lead:'square',kick:[1,0,0,0,1,0,0,1,1,0,0,0,1,0,0,0],clap:[0,0,0,0,1,0,0,0,0,0,0,0,1,0,1,0],hat:[1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0]},
  {bpm:108,bg:'#7a1460',floor:'#a3237f',roots:[87.3,146.8,116.5,130.8],ch:[[-7,-3,0],[2,5,9],[-2,2,5],[0,4,7]],rh:[1,0,1,1,0,0,1,0,1,0,1,1,0,0,1,0],lead:'sine',kick:[1,0,0,0,0,0,1,0,1,0,0,0,0,0,0,0],clap:[0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0],hat:[0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1]}];
-function sched(){const a=audio();if(!a)return;while(nextT<a.currentTime+0.15){const S=SONGS[songI],st=beatStep%16,bar=Math.floor(beatStep/16)%4,T=nextT;
+function sched(){if(cur!=='dance'||asleep){stopBeat();return}const a=audio();if(!a)return;while(nextT<a.currentTime+0.15){const S=SONGS[songI],st=beatStep%16,bar=Math.floor(beatStep/16)%4,T=nextT;
   if(S.kick[st])tone(150,T,0.25,'sine',0.8,40);
   if(S.clap[st]){noise(T,0.15,'bandpass',1800,0.4);noise(T+0.012,0.12,'bandpass',1400,0.3)}
   if(S.hat[st])noise(T,0.04,'highpass',8000,0.1);
@@ -1391,7 +1397,8 @@ function tickTimer(){if(!timer){$('tbar').classList.remove('show');return}const 
  const p=Math.max(0,Math.min(1,1-left/timer.total));$('tfill').style.width=(p*100)+'%';$('tplane').style.left=(p*100)+'%';
  if(cur!=='end')$('tbar').classList.add('show');
  if(left<=60000&&!timer.warned&&left>0){timer.warned=true;if(!MIHON)LS.set('timer',timer);SFX.chime();say('もうすぐ おしまいだよ')}
- if(left<=0&&cur!=='end'){hush();show('end');$('tbar').classList.remove('show');setTimeout(()=>{SFX.bye();say('おしまい。またね')},300)}}
+ if(left<=0&&cur!=='end'){hush();show('end');$('tbar').classList.remove('show');if(document.hidden)sleepAudio();else setTimeout(()=>{SFX.bye();say('おしまい。またね')},300);setTimeout(()=>{if(cur==='end'){try{silentEl&&silentEl.pause()}catch(e){}}},5000)}}
+setInterval(()=>{try{tickTimer()}catch(e){}},1000);
 
 /* ---------- parent gate ---------- */
 let holdT=0,holdStart=0;const ring=$('ringc');
